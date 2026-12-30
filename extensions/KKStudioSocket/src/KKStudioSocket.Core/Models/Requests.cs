@@ -110,6 +110,7 @@ namespace KKStudioSocket.Models.Requests
         public string order;
         public bool includeBackups;
         public int expectedSceneRevision;
+        public bool ignoreAnimationControl;
     }
 
     [Serializable]

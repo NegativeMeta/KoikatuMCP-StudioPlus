@@ -152,6 +152,8 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
+            if (!CheckAnimationControl(cmd, "saving")) return;
+
             if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Saving))
             {
                 SendBusy();
@@ -261,6 +263,8 @@ namespace KKStudioSocket.Commands
                 SendError(validationCode, validationMessage, new { fileName = name });
                 return;
             }
+
+            if (!CheckAnimationControl(cmd, "replacing")) return;
 
             if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Loading))
             {
@@ -417,6 +421,8 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
+            if (!CheckAnimationControl(cmd, "replacing")) return;
+
             if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Clearing))
             {
                 SendBusy();
@@ -475,6 +481,34 @@ namespace KKStudioSocket.Commands
         #endregion
 
         #region helpers
+
+        /// <summary>
+        /// Refuses destructive scene work while VNGE holds an animation-control snapshot or MMDD
+        /// motion controllers are enabled: the scene would otherwise store a half-released state.
+        /// </summary>
+        private bool CheckAnimationControl(SceneCommand cmd, string action)
+        {
+            if (cmd.ignoreAnimationControl) return true;
+
+            var state = AnimationControlGuard.Query();
+            if (!state.IsActive) return true;
+
+            var ids = state.CharacterIds.Count > 0
+                ? " Acquire/restore character_animation_control for characterIds " + string.Join(",", state.CharacterIds.Select(i => i.ToString()).ToArray()) + "."
+                : "";
+            SendError("ANIMATION_CONTROL_ACTIVE",
+                "Restore character animation control before " + action + " the scene." + ids + " (or pass ignoreAnimationControl=true to proceed anyway).",
+                new
+                {
+                    snapshots = state.Snapshots,
+                    pendingLoads = state.PendingLoads,
+                    enabledMotionControllers = state.EnabledControllers,
+                    mmddPlaying = state.MmddPlaying,
+                    characterIds = state.CharacterIds,
+                    vngeReady = state.VngeReady
+                });
+            return false;
+        }
 
         private void SendStaleScene()
         {

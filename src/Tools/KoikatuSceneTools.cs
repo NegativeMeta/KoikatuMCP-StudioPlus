@@ -33,14 +33,16 @@ public static class KoikatuSceneTools
         WebSocketService webSocketService,
         [Description("Simple file name with or without .png (no path separators). Optional.")] string? fileName = null,
         [Description("Replace an existing scene with the same name (default false)")] bool overwrite = false,
-        [Description("Optional: refuse to save if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
+        [Description("Optional: refuse to save if the scene revision differs from this value")] int? expectedSceneRevision = null,
+        [Description("Proceed even if VNGE animation control / MMDD controllers are active (default false: refuses with ANIMATION_CONTROL_ACTIVE)")] bool ignoreAnimationControl = false) =>
         Send(webSocketService, new SceneCommand
         {
             type = "scene",
             command = "save",
             fileName = fileName,
             overwrite = overwrite,
-            expectedSceneRevision = expectedSceneRevision
+            expectedSceneRevision = expectedSceneRevision,
+            ignoreAnimationControl = ignoreAnimationControl
         }, 120000);
 
     [McpServerTool, Description("DESTRUCTIVE: replace the current Studio scene with a saved scene from UserData/studio/scene. Requires confirmReplace=true; ONLY pass true after the user explicitly confirms discarding the current scene. The plugin validates the file (PNG + Studio scene payload before loading) and writes a recovery backup (mcp_recovery_*.png) first unless backupCurrent=false; if the backup fails the load is aborted. May take up to a couple of minutes on heavy scenes. Returns fileName, backupFile, objectCount, characterCount, sceneRevision, refreshTree, elapsedMs and warnings. All objectIds from before the load become invalid; call tree again after loading.")]
@@ -49,7 +51,8 @@ public static class KoikatuSceneTools
         [Description("Existing scene file name inside studio/scene, with or without .png")] string fileName,
         [Description("Precondition: must be true, and only after the user confirmed replacing the current scene")] bool confirmReplace,
         [Description("Save a recovery backup of the current scene before loading (default true)")] bool backupCurrent = true,
-        [Description("Optional: refuse to load if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
+        [Description("Optional: refuse to load if the scene revision differs from this value")] int? expectedSceneRevision = null,
+        [Description("Proceed even if VNGE animation control / MMDD controllers are active (default false: refuses with ANIMATION_CONTROL_ACTIVE)")] bool ignoreAnimationControl = false) =>
         Send(webSocketService, new SceneCommand
         {
             type = "scene",
@@ -57,20 +60,23 @@ public static class KoikatuSceneTools
             fileName = fileName,
             confirmReplace = confirmReplace,
             backupCurrent = backupCurrent,
-            expectedSceneRevision = expectedSceneRevision
+            expectedSceneRevision = expectedSceneRevision,
+            ignoreAnimationControl = ignoreAnimationControl
         }, 180000);
 
     [McpServerTool, Description("DESTRUCTIVE: clear Studio to a fresh empty scene (native InitScene(false)). Requires confirmReplace=true; ONLY pass true after the user explicitly confirms discarding the current scene. Writes a recovery backup (mcp_recovery_*.png) first unless backupCurrent=false; if the backup fails the operation is aborted. Returns backupFile, objectCount, sceneRevision, refreshTree. All objectIds from before become invalid.")]
     public static Task<string> NewScene(
         WebSocketService webSocketService,
         [Description("Precondition: must be true, and only after the user confirmed clearing the current scene")] bool confirmReplace,
-        [Description("Save a recovery backup of the current scene before clearing (default true)")] bool backupCurrent = true) =>
+        [Description("Save a recovery backup of the current scene before clearing (default true)")] bool backupCurrent = true,
+        [Description("Proceed even if VNGE animation control / MMDD controllers are active (default false: refuses with ANIMATION_CONTROL_ACTIVE)")] bool ignoreAnimationControl = false) =>
         Send(webSocketService, new SceneCommand
         {
             type = "scene",
             command = "new",
             confirmReplace = confirmReplace,
-            backupCurrent = backupCurrent
+            backupCurrent = backupCurrent,
+            ignoreAnimationControl = ignoreAnimationControl
         }, 60000);
 
     private static async Task<string> Send(WebSocketService service, SceneCommand request, int timeoutMs)

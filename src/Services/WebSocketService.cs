@@ -107,6 +107,11 @@ public class WebSocketService : IDisposable
                 return (TResponse)(object)responseJson;
             }
 
+            // The plugin reports failures as {"type":"error","code":"...","message":"...""}, which
+            // cannot deserialize into the typed success models of the original tools. Surface a
+            // clean StudioCommandException (e.g. STUDIO_BUSY / ANIMATION_CONTROL_ACTIVE) instead.
+            ThrowIfErrorResponse(responseJson);
+
             return JsonSerializer.Deserialize<TResponse>(responseJson, _jsonOptions);
         }
         catch (OperationCanceledException ex) when (timeoutCts.Token.IsCancellationRequested)
@@ -125,6 +130,25 @@ public class WebSocketService : IDisposable
             _logger.LogError(ex, "Unexpected error during {RequestType} communication - Type: {ExceptionType}",
                 typeof(TRequest).Name, ex.GetType().Name);
             throw;
+        }
+    }
+
+    private static void ThrowIfErrorResponse(string responseJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(responseJson);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
+            if (!root.TryGetProperty("type", out var typeElement) || typeElement.ValueKind != JsonValueKind.String || typeElement.GetString() != "error") return;
+
+            var code = root.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String ? codeElement.GetString() : null;
+            var message = root.TryGetProperty("message", out var messageElement) && messageElement.ValueKind == JsonValueKind.String ? messageElement.GetString() : "Studio command failed";
+            throw new StudioCommandException(code, message ?? "Studio command failed");
+        }
+        catch (JsonException)
+        {
+            // Not JSON: let the normal deserialization path report the problem.
         }
     }
 

@@ -63,6 +63,12 @@ namespace KKStudioSocket.Commands
                     case "preset":
                         ApplyPreset(cmd);
                         break;
+                    case "coordinates":
+                        ListCoordinates(cmd);
+                        break;
+                    case "coordinate":
+                        SetCoordinate(cmd);
+                        break;
                     default:
                         SendError("INVALID_COMMAND", "Unsupported clothing command: " + cmd.command);
                         break;
@@ -522,6 +528,173 @@ namespace KKStudioSocket.Commands
                     sceneRevision = StudioOperationCoordinator.SceneRevision
                 }
             }));
+        }
+
+        private void ListCoordinates(ClothingCommand cmd)
+        {
+            var oci = FindCharacter(cmd.objectId);
+            if (oci == null)
+            {
+                SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
+                return;
+            }
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
+            var cha = oci.charInfo;
+            var status = oci.charFileStatus;
+            var current = status.coordinateType;
+            var file = cha.chaFile;
+            var list = new List<object>();
+
+            foreach (ChaFileDefine.CoordinateType t in Enum.GetValues(typeof(ChaFileDefine.CoordinateType)))
+            {
+                var idx = (int)t;
+                string customName = null;
+                try
+                {
+                    if (file != null && file.coordinate != null && idx < file.coordinate.Length && file.coordinate[idx] != null)
+                    {
+                        customName = file.coordinate[idx].coordinateName;
+                    }
+                }
+                catch { customName = null; }
+
+                list.Add(new
+                {
+                    index = idx,
+                    name = t.ToString(),
+                    coordinateName = customName,
+                    active = idx == current
+                });
+            }
+
+            Send(JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "Coordinates listed",
+                data = new
+                {
+                    objectId = cmd.objectId,
+                    activeIndex = current,
+                    activeName = CoordinateName(current),
+                    sceneRevision = StudioOperationCoordinator.SceneRevision,
+                    count = list.Count,
+                    coordinates = list
+                }
+            }));
+        }
+
+        private void SetCoordinate(ClothingCommand cmd)
+        {
+            var oci = FindCharacter(cmd.objectId);
+            if (oci == null)
+            {
+                SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
+                return;
+            }
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
+            ChaFileDefine.CoordinateType type;
+            if (!TryResolveCoordinate(cmd.coordinate, out type))
+            {
+                SendError("INVALID_COORDINATE", "Unknown coordinate '" + cmd.coordinate + "'. Valid: 0 School01, 1 School02, 2 Gym, 3 Swim, 4 Club, 5 Plain, 6 Pajamas (or the name).");
+                return;
+            }
+
+            var cha = oci.charInfo;
+            var status = oci.charFileStatus;
+            var previous = status.coordinateType;
+            var warnings = new List<string>();
+
+            try
+            {
+                oci.SetCoordinateInfo(type, true);
+            }
+            catch (Exception ex)
+            {
+                KKStudioSocketPlugin.Logger.LogError("SetCoordinateInfo failed: " + ex);
+                SendError("COORDINATE_CHANGE_FAILED", ex.Message);
+                return;
+            }
+
+            var after = oci.charFileStatus != null ? oci.charFileStatus.coordinateType : -1;
+            var applied = after == (int)type;
+            if (!applied)
+            {
+                warnings.Add("Requested coordinate " + type + " but the character reports " + after + ".");
+            }
+
+            var clothesReset = false;
+            if (applied && cmd.resetClothes)
+            {
+                try
+                {
+                    oci.SetClothesStateAll(0);
+                    clothesReset = true;
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add("resetClothes failed: " + ex.Message);
+                }
+            }
+
+            string customName = null;
+            try
+            {
+                var file = cha.chaFile;
+                if (file != null && file.coordinate != null && after >= 0 && after < file.coordinate.Length && file.coordinate[after] != null)
+                {
+                    customName = file.coordinate[after].coordinateName;
+                }
+            }
+            catch { customName = null; }
+
+            Send(JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "Coordinate changed",
+                data = new
+                {
+                    objectId = cmd.objectId,
+                    previousIndex = previous,
+                    previousName = CoordinateName(previous),
+                    index = after,
+                    name = CoordinateName(after),
+                    coordinateName = customName,
+                    changed = after != previous,
+                    clothesReset = clothesReset,
+                    sceneRevision = StudioOperationCoordinator.SceneRevision,
+                    warnings = warnings
+                }
+            }));
+        }
+
+        private static bool TryResolveCoordinate(string value, out ChaFileDefine.CoordinateType type)
+        {
+            type = ChaFileDefine.CoordinateType.School01;
+            if (string.IsNullOrEmpty(value)) return false;
+            var v = value.Trim();
+            int numeric;
+            if (int.TryParse(v, out numeric))
+            {
+                if (Enum.IsDefined(typeof(ChaFileDefine.CoordinateType), numeric))
+                {
+                    type = (ChaFileDefine.CoordinateType)numeric;
+                    return true;
+                }
+                return false;
+            }
+            try
+            {
+                type = (ChaFileDefine.CoordinateType)Enum.Parse(typeof(ChaFileDefine.CoordinateType), v, true);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static Studio.OCIChar FindCharacter(int objectId)

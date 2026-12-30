@@ -351,6 +351,18 @@ namespace KKStudioSocket
                         }
                         break;
 
+                    case "face":
+                        var faceCmd = JsonConvert.DeserializeObject<FaceCommand>(e.Data);
+                        if (faceCmd != null)
+                        {
+                            EnqueueAction(() =>
+                            {
+                                var faceHandler = new ExpressionCommandHandler(Send);
+                                faceHandler.Handle(faceCmd);
+                            });
+                        }
+                        break;
+
                     default:
                         KKStudioSocketPlugin.Logger.LogWarning($"Unsupported command type: {baseCommand.type}");
                         break;

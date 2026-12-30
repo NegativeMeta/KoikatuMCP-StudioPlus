@@ -151,6 +151,32 @@ namespace KKStudioSocket.Models.Requests
         public int? expectedSceneRevision;
         public string? preset;
         public Dictionary<string, string>? states;
+        public string? coordinate;
+        public bool force;
+        public bool resetClothes;
+    }
+
+    [Serializable]
+    public class FaceCommand : BaseCommand
+    {
+        public required string command;
+        public int objectId;
+        public int? eyes;
+        public int? eyebrow;
+        public int? mouth;
+        public float? eyesOpen;
+        public float? mouthOpen;
+        public float? eyebrowOpen;
+        public bool? blink;
+        public int? eyesLook;
+        public int? neckLook;
+        public int? tears;
+        public int? tongue;
+        public float? blush;
+        public bool? mouthFixed;
+        public bool? eyesYure;
+        public bool? hideEyesHighlight;
+        public int? expectedSceneRevision;
     }
 
     [Serializable]

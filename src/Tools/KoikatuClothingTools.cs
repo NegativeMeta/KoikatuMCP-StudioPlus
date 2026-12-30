@@ -92,6 +92,36 @@ public static class KoikatuClothingTools
             expectedSceneRevision = expectedSceneRevision
         }, 15000);
 
+    [McpServerTool, Description("List the character's 7 outfit coordinates (0 School01, 1 School02, 2 Gym, 3 Swim, 4 Club, 5 Plain, 6 Pajamas) with custom coordinateName and which one is active.")]
+    public static Task<string> ListCoordinates(
+        WebSocketService webSocketService,
+        int objectId) =>
+        Send(webSocketService, new ClothingCommand
+        {
+            type = "clothing",
+            command = "coordinates",
+            objectId = objectId
+        }, 10000);
+
+    [McpServerTool, Description("Switch the character's outfit coordinate (via Studio's native SetCoordinateInfo: ChangeCoordinateType + Reload). coordinate = name (School01, School02, Gym, Swim, Club, Plain, Pajamas; also accepts 'school'/'gym'/'swim'/'club'/'plain'/'pajamas' case-insensitively where exact) or index 0-6. Optional resetClothes=true sets all clothing states to wear afterwards. Returns previous/current coordinate, changed, clothesReset and warnings.")]
+    public static Task<string> SetCoordinate(
+        WebSocketService webSocketService,
+        int objectId,
+        [Description("Coordinate name (School01, School02, Gym, Swim, Club, Plain, Pajamas) or index 0-6")] string coordinate,
+        [Description("Force the change even if already active (default false)")] bool force = false,
+        [Description("After switching, set all clothes to wear (default false)")] bool resetClothes = false,
+        [Description("Optional: refuse to change if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
+        Send(webSocketService, new ClothingCommand
+        {
+            type = "clothing",
+            command = "coordinate",
+            objectId = objectId,
+            coordinate = coordinate,
+            force = force,
+            resetClothes = resetClothes,
+            expectedSceneRevision = expectedSceneRevision
+        }, 20000);
+
     private static async Task<string> Send(WebSocketService service, ClothingCommand request, int timeoutMs)
     {
         try

@@ -35,6 +35,7 @@ namespace KKStudioSocket
         internal static KKStudioSocketPlugin Instance { get; } = new KKStudioSocketPlugin();
         internal static KKStudioSocketPlugin Logger => Instance;
         internal void LogError(Exception ex) => throw ex;
+        internal void LogWarning(Exception ex) => Console.WriteLine(ex.Message);
         internal static void EnqueueMainThreadAction(Action action) => action();
         internal static Action OnFrame;
         internal void StartCoroutine(IEnumerator routine)
@@ -125,6 +126,30 @@ public static class BatchChecks
             throw new Exception("Invalid arguments accepted for " + tool);
         }
 
+        var route = Build("route_create", @"{name:'test',loop:true,orient:true,
+            points:[{position:[0,1,0],easing:'linear'},{position:[1,1,0],speed:4}]}").ToObject<RouteCommand>();
+        var walk = Build("character_walk_to", @"{characterId:'$actor.objects.0.objectId',destination:[1,2,3],
+            animation:{group:1,category:2,no:3},faceDirection:false,speed:4}").ToObject<MovementCommand>();
+        var path = Build("character_follow_path", "{characterId:7,points:[[0,0,5],[2,0,5]]}").ToObject<MovementCommand>();
+        var timeline = Build("timeline_set_keyframes", @"{trackId:'A',keys:[{time:0,value:[1,2,3]},
+            {time:1.5,value:[4,5,6],interpolation:'smooth'}]}").ToObject<TimelineCommand>();
+        var motion = Build("mmdd_motion_set", "{characterId:7,enabled:false,delay:15,speed:0.5}").ToObject<MmddCommand>();
+        if (route.points[1].speed != 4 || !route.loop.Value || route.points[0].easing != "linear" ||
+            walk.characterId != 7 || walk.animation.no != 3 || walk.faceDirection != false || path.points[1][0] != 2 ||
+            timeline.keys[1].time != 1.5f || ((JArray)timeline.keys[1].value).Count != 3 ||
+            motion.enabled != false || motion.delay != 15 || motion.speed != .5f ||
+            (int)Build("timeline_create_track", "{target:{objectId:-1},property:'cameraFov'}")["target"]["objectId"] != -1 ||
+            (string)Build("camera_follow", "{target:{objectId:7,bone:'head'}}")["target"]["bone"] != "head")
+            throw new Exception("Motion wire contract mismatch.");
+        Reject("route_create", "{name:'bad',points:[{speed:2}]}");
+        Reject("route_update_point", "{routeId:7,index:1,position:[0,2]}");
+        Reject("character_walk_to", "{characterId:7,destination:[1,2,3],animation:{no:3}}");
+        Reject("character_follow_path", "{characterId:7,points:[[0,0,0],[1,1]]}");
+        Reject("timeline_set_keyframes", "{trackId:'x',keys:[{time:0}]}");
+        Reject("mmdd_motion_set", "{characterId:7,enabled:1}");
+        Reject("character_animation_set", "{characterId:7,group:0,category:0,no:3,speed:4}");
+        Console.WriteLine("Route, walk, camera follow, Timeline and MMDD batch arguments passed.");
+
         var light = Build("update_light", "{objectId:7,shadow:false,drawTarget:true}").ToObject<UpdateCommand>();
         var character = Build("character_light_set", "{rotation:[-12,20],intensity:0,shadow:false}").ToObject<LightingCommand>();
         if (light.id != 7 || light.shadow != false || light.drawTarget != true ||
@@ -166,9 +191,19 @@ public static class BatchChecks
     public static void Check(string[] toolNames)
     {
         var routes = (IDictionary)typeof(BatchCatalog).GetField("Routes", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
-        var excluded = new[] { "screenshot", "capture_frame", "batch_execute", "operation_status", "operation_cancel", "wait_for_idle" };
+        var excluded = new[] { "screenshot", "capture_frame", "batch_execute", "operation_status", "operation_cancel", "wait_for_idle",
+            "capture_at_time", "timeline_play", "mmdd_load_motion", "mmdd_load_morph", "mmdd_load_audio", "video_export", "video_status", "video_cancel", "audio_play" };
         if (!new HashSet<string>(routes.Keys.Cast<string>()).SetEquals(toolNames.Except(excluded)))
             throw new Exception("Batch catalog and MCP inventory differ.");
+
+        VideoChecks.Check();
+        var video = new OperationRegistry("video_export");
+        OperationRegistry.Lookup(video.Id, true);
+        if (!video.CancelRequested || OperationRegistry.Current != video)
+            throw new Exception("Cancellation must wait for VideoExport to stop.");
+        video.Complete(false, "CANCELLED");
+        if (OperationRegistry.Current != null || (string)JObject.FromObject(OperationRegistry.Lookup(video.Id, false))["status"] != "cancelled")
+            throw new Exception("Video cancellation did not release the dispatcher.");
 
         foreach (var mode in new[] { "stop_on_error", "continue", "atomic" })
         {

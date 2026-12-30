@@ -23,7 +23,7 @@ public static class KoikatuBatchTools
         webSocketService.SendJsonAsync(new AutomationCommand {
             type = "studio", command = "inspect", include = include, depth = depth, mcpVersion = Version }, 15000);
 
-    [McpServerTool, Description("Run 1-100 Studio tools in order, with the same authorization requirements as individual calls. Only confirm scene replacement after explicit user confirmation. Excludes screenshots, nested batches, waits and operation management. Returns per-step results. Check studio_status from another request for a running ID.")]
+    [McpServerTool, Description("Run 1-100 Studio tools in order. Only confirm scene replacement after explicit user confirmation. Excludes captures, nested batches, waits, operation management, video, Timeline play, MMDD motion/morph/audio imports and audio play. Movement steps return on start. Check studio_status for a running ID.")]
     public static Task<string> BatchExecute(WebSocketService webSocketService,
         [Description("Each entry has tool, optional args and optional unique ref. Use $actorA.objectId in later args to read an earlier result.")] BatchOperation[] operations,
         int? expectedSceneRevision = null,
@@ -38,7 +38,7 @@ public static class KoikatuBatchTools
     public static Task<string> OperationStatus(WebSocketService webSocketService, string operationId) =>
         webSocketService.SendJsonAsync(new AutomationCommand { type = "studio", command = "operation_status", operationId = operationId });
 
-    [McpServerTool, Description("Request cancellation between batch steps. Native loads and saves already started cannot be interrupted safely.")]
+    [McpServerTool, Description("Request cancellation between batch steps or stop an MCP video export. Native loads and saves already started cannot be interrupted safely.")]
     public static Task<string> OperationCancel(WebSocketService webSocketService, string operationId) =>
         webSocketService.SendJsonAsync(new AutomationCommand { type = "studio", command = "operation_cancel", operationId = operationId });
 

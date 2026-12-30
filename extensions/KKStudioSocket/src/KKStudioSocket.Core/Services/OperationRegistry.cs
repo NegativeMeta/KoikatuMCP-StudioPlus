@@ -40,7 +40,7 @@ namespace KKStudioSocket.Services
         internal object Report() => new
         {
             operationId = Id, name = Name, status = _status, code = _code, elapsedMs = _timer.ElapsedMilliseconds,
-            cancelRequested = CancelRequested, cancellable = Current == this && Name == "batch"
+            cancelRequested = CancelRequested, cancellable = Current == this && (Name == "batch" || Name == "video_export")
         };
 
         internal static object Lookup(string id, bool cancel)
@@ -50,8 +50,8 @@ namespace KKStudioSocket.Services
                 if (operation.Id != id) continue;
                 if (cancel)
                 {
-                    if (operation != Current || operation.Name != "batch")
-                        throw new CommandException("NOT_CANCELLABLE", "Only a running batch can be cancelled between steps.");
+                    if (operation != Current || (operation.Name != "batch" && operation.Name != "video_export"))
+                        throw new CommandException("NOT_CANCELLABLE", "Only a running batch or MCP video export can be cancelled.");
                     operation.CancelRequested = true;
                 }
                 return operation.Report();

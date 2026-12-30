@@ -29,7 +29,12 @@ namespace KKStudioSocket.Services
                         command != "get_light" && command != "constraint_list";
                 case "face": return command == "set";
                 case "character_animation": return command != "list" && command != "get" && command != "status";
-                case "mmdd": return command != "status" && command != "project_status" && command != "export_camera";
+                case "route": return command != "route_get";
+                case "movement": case "follow": case "capture_at_time": return true;
+                case "audio": return command != "audio_catalog";
+                case "video": return command == "video_export";
+                case "timeline": return command != "timeline_status" && command != "timeline_tracks";
+                case "mmdd": return command != "motion_list" && command != "status" && command != "project_status" && command != "export_camera";
                 // Scene and map changes already bump both revisions in the coordinator.
                 default: return false;
             }
@@ -46,7 +51,8 @@ namespace KKStudioSocket.Services
                 send(Error("INVALID_REQUEST", "Command type is required."));
                 return;
             }
-            var monitoring = type == "studio" || type == "ping" || key == "character_animation/status" ||
+            var monitoring = key == "video/video_status" || key == "video/video_cancel" ||
+                type == "studio" || type == "ping" || key == "character_animation/status" ||
                 key == "scene/list" || key == "clothing/get" || key == "clothing/accessories" || key == "clothing/coordinates";
             if (OperationRegistry.Current?.Name == "capture_frame" && (type == "capture_frame" || type == "screenshot"))
             {
@@ -62,6 +68,7 @@ namespace KKStudioSocket.Services
             }
 
             bool tracked = type == "batch" || type == "capture_frame" || key == "map/set" || key == "map/add"
+                || type == "capture_at_time" || key == "mmdd/load_motion" || key == "mmdd/load_morph" || key == "mmdd/load_audio"
                 || (type == "scene" && cmd != "list") || key == "character_animation/set"
                 || key == "character_animation/control" || key == "mmdd/project_load" || key == "mmdd/project_save";
             var operation = !inBatch && tracked ? new OperationRegistry(key) : null;
@@ -101,6 +108,12 @@ namespace KKStudioSocket.Services
             {
                 switch (type)
                 {
+                    case "route": new RouteCommandHandler(reply).Handle(input.ToObject<RouteCommand>()); break;
+                    case "movement": new RouteCommandHandler(reply).Handle(input.ToObject<MovementCommand>()); break;
+                    case "follow": new FollowCommandHandler(reply).Handle(input.ToObject<FollowCommand>()); break;
+                    case "timeline": new TimelineCommandHandler(reply).Handle(input.ToObject<TimelineCommand>()); break;
+                    case "audio": new AudioCommandHandler(reply).Handle(input.ToObject<AudioCommand>()); break;
+                    case "video": new VideoCommandHandler(reply).Handle(input.ToObject<VideoCommand>()); break;
                     case "ping": new PingCommandHandler(reply).Handle(input.ToObject<PingCommand>()); break;
                     case "tree": new TreeCommandHandler(reply).Handle(input.ToObject<TreeCommand>()); break;
                     case "item": new ItemCommandHandler(reply).Handle(input.ToObject<ItemCommand>()); break;
@@ -110,6 +123,7 @@ namespace KKStudioSocket.Services
                     case "delete": new DeleteCommandHandler(reply).Handle(input.ToObject<DeleteCommand>()); break;
                     case "camera": new CameraCommandHandler(reply).Handle(input.ToObject<CameraCommand>()); break;
                     case "spatial": new SpatialCommandHandler(reply).Handle(input.ToObject<SpatialCommand>()); break;
+                    case "capture_at_time":
                     case "capture_frame":
                     case "screenshot":
                         var capture = input.ToObject<ScreenshotCommand>();

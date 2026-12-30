@@ -64,6 +64,53 @@ public static class KoikatuMmddTools
         webSocketService.SendJsonAsync(new MmddCommand {
             type = "mmdd", command = "bake_pose", characterId = characterId, frame = frame });
 
+    [McpServerTool, Description("Import a local absolute VMD into paused MMD Director. Replacement is opt-in and removes linked morphs. Enabled by default.")]
+    public static Task<string> MmddLoadMotion(WebSocketService webSocketService,
+        int characterId, string path, bool? replace = null, bool? enabled = null) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "load_motion",
+            characterId = characterId, path = path, replace = replace, enabled = enabled }, 120000);
+
+    [McpServerTool, Description("Import or replace facial morphs from a local absolute VMD into paused MMD Director.")]
+    public static Task<string> MmddLoadMorph(WebSocketService webSocketService,
+        int characterId, string path) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "load_morph",
+            characterId = characterId, path = path }, 120000);
+
+    [McpServerTool, Description("List MMD Director motion bindings, speed and delay in frames.")]
+    public static Task<string> MmddMotionList(WebSocketService webSocketService) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "motion_list" });
+
+    [McpServerTool, Description("Edit one paused motion controller. Delay is in nonnegative VMD frames at 30 fps.")]
+    public static Task<string> MmddMotionSet(WebSocketService webSocketService,
+        int characterId, bool? enabled = null, float? speed = null, int? delay = null) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "motion_set",
+            characterId = characterId, enabled = enabled, speed = speed, delay = delay });
+
+    [McpServerTool, Description("Remove the paused motion and its linked morph controller.")]
+    public static Task<string> MmddRemoveMotion(WebSocketService webSocketService,
+        int characterId) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "remove_motion",
+            characterId = characterId });
+
+    [McpServerTool, Description("Set the paused MMD Director playback interval in VMD frames.")]
+    public static Task<string> MmddSetRange(WebSocketService webSocketService,
+        int startFrame, int endFrame) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "set_range",
+            startFrame = startFrame, endFrame = endFrame });
+
+    [McpServerTool, Description("Replace MMD Director audio from an absolute local WAV file while paused.")]
+    public static Task<string> MmddLoadAudio(WebSocketService webSocketService,
+        string path) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "load_audio",
+            path = path }, 120000);
+
     private static Task<string> Project(WebSocketService service, string command) =>
         service.SendJsonAsync(new MmddCommand { type = "mmdd", command = command }, 120000);
 

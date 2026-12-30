@@ -8,6 +8,7 @@
     <Compile Include="$(Core)/Models/Requests.cs" />
     <Compile Include="$(Core)/Commands/BaseCommandHandler.cs" />
     <Compile Include="$(Core)/Commands/BatchCommandHandler.cs" />
+    <Compile Include="$(Core)/Commands/VideoCommandHandler.cs" />
     <Compile Include="$(Core)/Services/BatchCatalog.cs" />
     <Compile Include="$(Core)/Services/AnimationSessionService.cs" />
     <Compile Include="$(Core)/Services/OperationRegistry.cs" />

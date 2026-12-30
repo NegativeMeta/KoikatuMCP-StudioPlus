@@ -40,6 +40,30 @@ namespace KKStudioSocket.Services
         // Bare parameters are required. '?' means optional, '=' supplies the MCP default.
         private static readonly Dictionary<string, Route> Routes = new Dictionary<string, Route>
         {
+            { "route_create", new Route(typeof(RouteCommand), "route", "route_create", "name points loop? orient?") },
+            { "route_get", new Route(typeof(RouteCommand), "route", "route_get", "routeId") },
+            { "route_update_point", new Route(typeof(RouteCommand), "route", "route_update_point", "routeId index position? speed? easing?") },
+            { "route_attach", new Route(typeof(RouteCommand), "route", "route_attach", "routeId objectId keepWorld?") },
+            { "route_play", new Route(typeof(RouteCommand), "route", "route_play", "routeId") },
+            { "route_stop", new Route(typeof(RouteCommand), "route", "route_stop", "routeId") },
+            { "character_walk_to", new Route(typeof(MovementCommand), "movement", "character_walk_to", "characterId destination speed? animation? faceDirection? endAnimation?") },
+            { "character_follow_path", new Route(typeof(MovementCommand), "movement", "character_follow_path", "characterId points speed? loop?") },
+            { "camera_follow", new Route(typeof(FollowCommand), "follow", "camera_follow", "target offset? smoothing? enabled?") },
+            { "timeline_status", new Route(typeof(TimelineCommand), "timeline", "timeline_status", "") },
+            { "timeline_tracks", new Route(typeof(TimelineCommand), "timeline", "timeline_tracks", "") },
+            { "timeline_create_track", new Route(typeof(TimelineCommand), "timeline", "timeline_create_track", "target property") },
+            { "timeline_set_keyframe", new Route(typeof(TimelineCommand), "timeline", "timeline_set_keyframe", "trackId time value interpolation?") },
+            { "timeline_set_keyframes", new Route(typeof(TimelineCommand), "timeline", "timeline_set_keyframes", "trackId keys") },
+            { "timeline_seek", new Route(typeof(TimelineCommand), "timeline", "timeline_seek", "time") },
+            { "timeline_pause", new Route(typeof(TimelineCommand), "timeline", "timeline_pause", "") },
+            { "timeline_delete_keyframe", new Route(typeof(TimelineCommand), "timeline", "timeline_delete_keyframe", "trackId time") },
+            { "mmdd_motion_list", new Route(typeof(MmddCommand), "mmdd", "motion_list", "") },
+            { "mmdd_motion_set", new Route(typeof(MmddCommand), "mmdd", "motion_set", "characterId enabled? speed? delay?") },
+            { "mmdd_remove_motion", new Route(typeof(MmddCommand), "mmdd", "remove_motion", "characterId") },
+            { "mmdd_set_range", new Route(typeof(MmddCommand), "mmdd", "set_range", "startFrame endFrame") },
+            { "audio_catalog", new Route(typeof(AudioCommand), "audio", "audio_catalog", "") },
+            { "sound_source_create", new Route(typeof(AudioCommand), "audio", "sound_source_create", "name path position?") },
+            { "sound_source_set", new Route(typeof(AudioCommand), "audio", "sound_source_set", "objectId volume? loop?") },
             { "studio_status", new Route(typeof(AutomationCommand), "studio", "status", "") },
             { "studio_capabilities", new Route(typeof(AutomationCommand), "studio", "capabilities", "") },
             { "scene_inspect", new Route(typeof(AutomationCommand), "studio", "inspect", "include? depth?") },
@@ -238,7 +262,7 @@ namespace KKStudioSocket.Services
             {
                 var value = request[field];
                 if (value == null || value.Type == JTokenType.String) continue;
-                if ((float)value < 0 || (field == "speed" && (float)value > 3))
+                if ((float)value < 0 || (field == "speed" && tool.StartsWith("character_animation_") && (float)value > 3))
                     throw new CommandException("INVALID_ARGUMENT", "Invalid " + field + " for " + tool);
             }
             if (dryRun && tool == "update_transform" && request["id"].Type == JTokenType.Integer)
@@ -272,7 +296,12 @@ namespace KKStudioSocket.Services
                     throw new CommandException("INVALID_ARGUMENT", "Invalid vector length for " + name);
                 return new JArray(items.Select(item => Resolve(item, expected.GetElementType(), name, refs, dryRun)));
             }
+            if (expected == typeof(object) && name == "value")
+                return Resolve(value, value is JArray ? typeof(float[]) : typeof(float), name, refs, dryRun, value is JArray v && v.Count == 4 ? 4 : 3);
             if (value is JObject target && ((expected == typeof(TargetRef) && target["objectId"] != null) ||
+                (expected == typeof(RoutePoint) && target["position"] != null) ||
+                (expected == typeof(AnimationRef) && target["group"] != null && target["category"] != null && target["no"] != null) ||
+                (expected == typeof(TimelineKey) && target["time"] != null && target["value"] != null) ||
                 (expected.Namespace == typeof(EffectsCommand).Namespace && expected.Name.EndsWith("Settings", StringComparison.Ordinal))))
             {
                 var resolved = new JObject();

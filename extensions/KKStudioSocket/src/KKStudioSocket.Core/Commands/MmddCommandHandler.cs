@@ -29,6 +29,23 @@ namespace KKStudioSocket.Commands
                 "VNGE stopped responding. Inspect animation_control_status before retrying."));
         }
 
+        // Compile once per capture/export. The delegate retains the paused director and checks its identity.
+        internal static Action<double> PrepareSampler(double lastSecond)
+        {
+            var engine = Services.AnimationControlGuard.GetVngeEngine();
+            if (engine == null) throw new CommandException("MMDD_NOT_INITIALIZED", "Open VNGE > Utilities > MMD Director first.");
+            using (var stream = typeof(MmddCommandHandler).Assembly.GetManifestResourceStream("KKStudioSocket.mmdd_mcp_bridge.py"))
+            using (var reader = new StreamReader(stream))
+            {
+                var scope = engine.CreateScope();
+                scope.SetVariable("mmdd_request_json", JsonConvert.SerializeObject(new { command = "prepare_sample", lastSecond }));
+                engine.CreateScriptSourceFromString(reader.ReadToEnd()).Execute(scope);
+                var result = Newtonsoft.Json.Linq.JObject.Parse(scope.GetVariable<string>("mmdd_response_json"));
+                if ((string)result["type"] != "success") throw new CommandException((string)result["code"], (string)result["message"]);
+                return scope.GetVariable<Action<double>>("mmdd_sampler");
+            }
+        }
+
         public void Handle(string requestJson, string resource = "mmdd_mcp_bridge.py")
         {
             try
@@ -39,7 +56,7 @@ namespace KKStudioSocket.Commands
                 {
                     Send(JsonConvert.SerializeObject(new { type = "error",
                         code = resource == "mmdd_mcp_bridge.py" ? "MMDD_NOT_INITIALIZED" : "VNGE_NOT_INITIALIZED",
-                        message = "VNGE Unity.Console engine is unavailable." }));
+                        message = "VNGE Unity.Console engine is unavailable. Open VNGE > Utilities > MMD Director for MMDD commands." }));
                     return;
                 }
                 using (var stream = typeof(MmddCommandHandler).Assembly.GetManifestResourceStream("KKStudioSocket." + resource))

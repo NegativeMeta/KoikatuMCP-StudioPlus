@@ -27,7 +27,12 @@ namespace KKStudioSocket.Commands
                 if (capturePending)
                     throw new CommandException("CAPTURE_BUSY", "A synchronized capture is already pending.");
 
-                if (cmd.type == "capture_frame")
+                if (cmd.type == "capture_at_time")
+                {
+                    FrameSynchronizationService.Evaluate(cmd);
+                    KKStudioSocketPlugin.Instance.StartCoroutine(CaptureFrame(width, height, 1, true, false));
+                }
+                else if (cmd.type == "capture_frame")
                 {
                     int wait = cmd.waitFrames ?? 1;
                     if (wait < 0 || wait > 300)

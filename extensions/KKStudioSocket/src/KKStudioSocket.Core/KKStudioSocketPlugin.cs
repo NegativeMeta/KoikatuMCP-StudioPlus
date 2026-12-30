@@ -17,7 +17,7 @@ namespace KKStudioSocket
     {
         public const string GUID = "KKStudioSocket";
         public const string Name = "KKStudioSocket";
-        public const string Version = "1.5.0";
+        public const string Version = "1.6.0";
 
         public static KKStudioSocketPlugin Instance { get; private set; }
 
@@ -69,6 +69,9 @@ namespace KKStudioSocket
         {
             // An optional integration must never prevent scene revision advancement.
             Integrations.NodesConstraintsAdapter.ClearIds();
+            CharacterMovementService.Clear();
+            Integrations.TimelineAdapter.Clear();
+            FollowCommandHandler.Clear();
             try { LookAtService.Tick(true); }
             catch (Exception ex) { Logger.LogWarning(ex); }
             try { EffectsCommandHandler.ResetFocus(); }
@@ -80,12 +83,16 @@ namespace KKStudioSocket
         private void LateUpdate()
         {
             if (_studio == null || StudioOperationCoordinator.IsBusy) return;
+            Integrations.TimelineAdapter.Tick();
+            CharacterMovementService.Tick();
+            FollowCommandHandler.Tick();
             LookAtService.Tick(false);
             EffectsCommandHandler.UpdateFocus();
         }
 
         private void Update()
         {
+            VideoCommandHandler.Tick();
             if (KKAPI.KoikatuAPI.GetCurrentGameMode() == GameMode.Studio)
             {
                 if (this._studio == null && Studio.Studio.Instance != null)

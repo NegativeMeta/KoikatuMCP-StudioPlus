@@ -51,6 +51,15 @@
     <Compile Include="$(MSBuildThisFileDirectory)Services\BatchCatalog.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\BatchCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\StudioCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\RouteCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\CharacterMovementService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\FollowCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\AudioCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Integrations\TimelineAdapter.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\TimelineCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\FrameSynchronizationService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\VideoCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Integrations\VideoExportAdapter.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Requests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Responses.cs" />
   </ItemGroup>

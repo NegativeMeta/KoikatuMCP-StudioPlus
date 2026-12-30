@@ -25,11 +25,17 @@ public static class KoikatuScreenshotTools
         Capture(webSocketService, new ScreenshotCommand {
             type = "capture_frame", width = width, height = height, waitFrames = waitFrames, hideUI = hideUI, mark = mark });
 
+    [McpServerTool, Description("Pause and evaluate timeline at time in seconds or mmdd at an integer VMD frame. Capture a PNG after one extra frame and render completion.")]
+    public static Task<AIContent> CaptureAtTime(WebSocketService webSocketService,
+        string source, float? time = null, int? frame = null, int width = 854, int height = 480) =>
+        Capture(webSocketService, new ScreenshotCommand {
+            type = "capture_at_time", source = source, time = time, frame = frame, width = width, height = height });
+
     private static async Task<AIContent> Capture(WebSocketService service, ScreenshotCommand request)
     {
         try
         {
-            int timeout = request.type == "capture_frame" ? 15000 + 250 * Math.Clamp(request.waitFrames ?? 1, 0, 300) : 5000;
+            int timeout = request.type == "screenshot" ? 5000 : 15000 + 250 * Math.Clamp(request.waitFrames ?? 1, 0, 300);
             var response = await service.SendRequestAsync<ScreenshotCommand, ScreenshotSuccessResponse>(request, timeout);
             if (response?.type == "success" && response.data != null)
                 return new DataContent($"data:image/png;base64,{response.data.image}");

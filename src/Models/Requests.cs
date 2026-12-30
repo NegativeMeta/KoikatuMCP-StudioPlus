@@ -10,6 +10,112 @@ namespace KKStudioSocket.Models.Requests
     }
 
     [Serializable]
+    public class RoutePoint
+    {
+        public required float[] position { get; set; }
+        public float? speed { get; set; }
+        public string? easing { get; set; }
+    }
+
+    [Serializable]
+    public class AnimationRef
+    {
+        public required int group { get; set; }
+        public required int category { get; set; }
+        public required int no { get; set; }
+    }
+
+    [Serializable]
+    public class TimelineKey
+    {
+        public required float time { get; set; }
+        public required object value { get; set; }
+        public string? interpolation { get; set; }
+    }
+
+    [Serializable]
+    public class RouteCommand : BaseCommand
+    {
+        public required string command;
+        public string? name;
+        public RoutePoint[]? points;
+        public bool? loop;
+        public bool? orient;
+        public int? routeId;
+        public int? index;
+        public float[]? position;
+        public float? speed;
+        public string? easing;
+        public int? objectId;
+        public bool? keepWorld;
+    }
+
+    [Serializable]
+    public class MovementCommand : BaseCommand
+    {
+        public required string command;
+        public int? characterId;
+        public float[]? destination;
+        public float? speed;
+        public AnimationRef? animation;
+        public bool? faceDirection;
+        public AnimationRef? endAnimation;
+        public float[][]? points;
+        public bool? loop;
+    }
+
+    [Serializable]
+    public class FollowCommand : BaseCommand
+    {
+        public required string command;
+        public TargetRef? target;
+        public float[]? offset;
+        public float? smoothing;
+        public bool? enabled;
+    }
+
+    [Serializable]
+    public class TimelineCommand : BaseCommand
+    {
+        public required string command;
+        public TargetRef? target;
+        public string? property;
+        public string? trackId;
+        public float? time;
+        public object? value;
+        public string? interpolation;
+        public TimelineKey[]? keys;
+        public float? start;
+        public float? end;
+        public bool? loop;
+    }
+
+    [Serializable]
+    public class VideoCommand : BaseCommand
+    {
+        public required string command;
+        public string? outputPath;
+        public string? source;
+        public float? start;
+        public float? end;
+        public int? fps;
+        public int? width;
+        public int? height;
+    }
+
+    [Serializable]
+    public class AudioCommand : BaseCommand
+    {
+        public required string command;
+        public string? name;
+        public string? path;
+        public float[]? position;
+        public int? objectId;
+        public float? volume;
+        public bool? loop;
+    }
+
+    [Serializable]
     public class PingCommand : BaseCommand
     {
         public string? message;
@@ -309,6 +415,12 @@ namespace KKStudioSocket.Models.Requests
     [Serializable]
     public class MmddCommand : BaseCommand
     {
+        public bool? enabled;
+        public bool? replace;
+        public float? speed;
+        public int? delay;
+        public int? startFrame;
+        public int? endFrame;
         public required string command;
         public int? frame;
         public int? characterId;
@@ -334,6 +446,9 @@ namespace KKStudioSocket.Models.Requests
     [Serializable]
     public class ScreenshotCommand : BaseCommand
     {
+        public string? source;
+        public float? time;
+        public int? frame;
         public int? waitFrames;
         public bool? hideUI;
         public int? width; // Screenshot width (default: 854)

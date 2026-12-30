@@ -97,6 +97,69 @@ class BridgeTest(unittest.TestCase):
         exec(compile(BRIDGE, 'mmdd_mcp_bridge.py', 'exec'), scope)
         return json.loads(scope['mmdd_response_json'])
 
+    def test_motion_import_isolation_and_disable(self):
+        from types import SimpleNamespace as Obj
+        a, b = [Obj(objctrl=Obj(objectInfo=Obj(dicKey=i))) for i in (7, 8)]
+        self.game.scene_get_all_females = lambda: [Obj(as_actor=a)]
+        self.game.scene_get_all_males = lambda: [Obj(as_actor=b)]
+        self.game.updFuncJob = []
+        m = self.mmdd
+        m.motionControllers, m.morphControllers = {}, {}
+        events = []
+
+        def create(actor):
+            def enableAndCheck(game, ctrl):
+                ctrl.setEnable(True)
+            ctrl = Obj(ociChar=actor.objctrl, Enable=True, delay=0, playbackSpeed=1)
+            ctrl.setEnable = lambda value: setattr(ctrl, 'Enable', value)
+            ctrl.importBoneKeyframes = lambda path, keys, mode: events.append(('bones', keys, mode))
+            ctrl.importIkKeyframes = lambda keys: events.append(('ik', keys))
+            self.game.updFuncJob.append((enableAndCheck, ctrl))
+            m.motionControllers[actor.objctrl.objectInfo.dicKey] = ctrl
+            return ctrl
+
+        m.getMotionController = lambda actor: m.motionControllers.get(actor.objctrl.objectInfo.dicKey)
+        m.createMotionController = create
+        m.deleteMotionController = lambda ctrl: m.motionControllers.pop(ctrl.ociChar.objectInfo.dicKey)
+        m.postProcessForMotionImport = lambda actor: events.append(('post', actor.objctrl.objectInfo.dicKey))
+        create(b)
+        path = str(Path(__file__).resolve().with_suffix('.vmd'))
+        from unittest.mock import patch
+        with patch('os.path.isfile', return_value=True):
+            self.assertEqual(self.request('load_motion', characterId=7, path=path)['code'], 'INVALID_VMD')
+            sys.modules['vmdlib'].VmdLib.loadVmd = staticmethod(lambda _: ('ok', [1], [2], [], [3]))
+            self.assertEqual(self.request('load_motion', characterId=7, path=path, enabled=False)['type'], 'success')
+            self.assertEqual(self.request('load_motion', characterId=7, path=path)['code'], 'MOTION_EXISTS')
+            self.assertEqual(events, [('bones', [1], 'renew'), ('ik', [3]), ('post', 7)])
+            self.assertEqual(len(self.game.updFuncJob), 1)
+            self.assertFalse(m.getMotionController(a).Enable)
+            mp = Obj(importMorphKeyframes=lambda p, keys, mode: events.append(('morph', keys)))
+            m.createMorphController = lambda actor: m.morphControllers.setdefault(7, mp)
+            m.getMorphController = lambda actor: mp
+            self.assertEqual(self.request('load_morph', characterId=7, path=path)['type'], 'success')
+            self.assertEqual(events[-1], ('morph', [2]))
+        self.assertEqual(self.request('motion_set', characterId=7, speed=0)['code'], 'INVALID_ARGUMENT')
+        self.assertEqual(self.request('motion_set', characterId=7, speed=2, delay=15, enabled=True)['type'], 'success')
+        self.assertEqual(m.getMotionController(a).delay, 0.5)
+        self.assertEqual(m.getMotionController(b).playbackSpeed, 1)
+        self.assertEqual(len(self.request('motion_list')['data']['motions']), 2)
+        self.assertEqual(self.request('remove_motion', characterId=7)['type'], 'success')
+        self.assertEqual(list(m.motionControllers), [8])
+
+    def test_motion_range_and_initialization(self):
+        m = self.mmdd
+        m.motionControllers, m.morphControllers = {}, {}
+        m.setStartFrame = lambda f: setattr(m, 'StartFrame', f)
+        m.setEndFrame = lambda f: setattr(m, 'EndFrame', f)
+        self.assertEqual(self.request('set_range', startFrame=3, endFrame=601)['code'], 'INVALID_ARGUMENT')
+        result = self.request('set_range', startFrame=100, endFrame=120)
+        self.assertEqual((result['data']['startFrame'], result['data']['endFrame']), (100, 120))
+        m.isPlaying = True
+        self.assertEqual(self.request('remove_motion', characterId=7)['code'], 'CONTROL_CONFLICT')
+        self.game.gdata.mmdd = None
+        for name in ('load_motion', 'load_morph', 'motion_set', 'motion_list', 'remove_motion', 'set_range', 'load_audio', 'prepare_sample'):
+            self.assertEqual(self.request(name)['code'], 'MMDD_NOT_INITIALIZED')
+
     def test_project_requires_initialized_director(self):
         self.game.gdata.mmdd = None
         for name in ('project_status', 'project_save', 'project_load', 'bake_pose'):

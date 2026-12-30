@@ -161,6 +161,8 @@ namespace KKStudioSocket.Commands
                     catch (Exception) { compatible = false; }
                 }
                 if (pair.Key == "KK_FKIK") compatible = IKCommandHandler.FKIK() != null;
+                if (pair.Key == "Timeline") compatible = TimelineAdapter.Available();
+                if (pair.Key == "VideoExport") compatible = VideoExportAdapter.Available();
                 if (pair.Key == "NodesConstraints")
                 {
                     try { new NodesConstraintsAdapter(); compatible = true; }
@@ -184,6 +186,8 @@ namespace KKStudioSocket.Commands
             {
                 pluginVersion = KKStudioSocketPlugin.Version, cmd.mcpVersion, integrations, scanError,
                 native = new {
+                    cameraFollow = Studio.Studio.Instance.cameraCtrl != null, soundSourceCreate = false,
+                    itemAudio = typeof(OCIItem).GetField("seComponent") != null,
                     characterLight = Studio.Studio.Instance.cameraLightCtrl != null,
                     sunVariants = Studio.Map.Instance?.isSunLightInfo == true,
                     mapLightType = false, skyboxPresets = false,

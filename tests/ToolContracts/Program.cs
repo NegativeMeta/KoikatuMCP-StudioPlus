@@ -33,8 +33,8 @@ var legacy = """
     screenshot
     """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 var missing = legacy.Except(tools.Keys).ToArray();
-if (missing.Length != 0 || tools.Count != 122)
-    throw new Exception($"Expected 122 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
+if (missing.Length != 0 || tools.Count != 155)
+    throw new Exception($"Expected 155 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
 
 void Check(string tool, string parameters, string required = "")
 {
@@ -46,6 +46,39 @@ void Check(string tool, string parameters, string required = "")
     if (actual != parameters) throw new Exception($"Unexpected parameters for {tool}: {actual}");
 }
 
+Check("route_create", "name points loop orient", "name points");
+Check("route_get", "routeId", "routeId");
+Check("route_update_point", "routeId index position speed easing", "routeId index");
+Check("route_attach", "routeId objectId keepWorld", "routeId objectId");
+Check("route_play", "routeId", "routeId");
+Check("route_stop", "routeId", "routeId");
+Check("character_walk_to", "characterId destination speed animation faceDirection endAnimation", "characterId destination");
+Check("character_follow_path", "characterId points speed loop", "characterId points");
+Check("camera_follow", "target offset smoothing enabled", "target");
+Check("timeline_status", "");
+Check("timeline_tracks", "");
+Check("timeline_create_track", "target property", "target property");
+Check("timeline_set_keyframe", "trackId time value interpolation", "trackId time value");
+Check("timeline_set_keyframes", "trackId keys", "trackId keys");
+Check("timeline_seek", "time", "time");
+Check("timeline_play", "start end loop");
+Check("timeline_pause", "");
+Check("timeline_delete_keyframe", "trackId time", "trackId time");
+Check("mmdd_load_motion", "characterId path replace enabled", "characterId path");
+Check("mmdd_load_morph", "characterId path", "characterId path");
+Check("mmdd_motion_list", "");
+Check("mmdd_motion_set", "characterId enabled speed delay", "characterId");
+Check("mmdd_remove_motion", "characterId", "characterId");
+Check("mmdd_set_range", "startFrame endFrame", "startFrame endFrame");
+Check("mmdd_load_audio", "path", "path");
+Check("video_export", "outputPath source start end fps width height", "outputPath source start end fps width height");
+Check("video_status", "");
+Check("video_cancel", "");
+Check("audio_catalog", "");
+Check("sound_source_create", "name path position", "name path");
+Check("sound_source_set", "objectId volume loop", "objectId");
+Check("audio_play", "objectId", "objectId");
+Check("capture_at_time", "source time frame width height", "source");
 Check("camera_get_state", "");
 Check("camera_set_orbit", "target rotation distance fov", "target rotation distance");
 Check("camera_set_world", "position lookAt rotation fov roll", "position");
@@ -167,6 +200,23 @@ if (Default("look_at", "mode").GetString() != "both" || Default("camera_focus", 
     Default("copy_transform", "space").GetString() != "local" || Default("copy_pose", "includeExpression").GetBoolean() ||
     Default("mirror_pose", "direction").GetString() != "swap")
     throw new Exception("Unexpected lighting or direction defaults.");
+
+var wireOptions = new JsonSerializerOptions { IncludeFields = true };
+var routeJson = JsonSerializer.Serialize(new RouteCommand {
+    type = "route", command = "route_create", name = "A", loop = false, orient = true,
+    points = [new() { position = [1, 2, 3], speed = 4, easing = "linear" }, new() { position = [4, 5, 6] }]
+}, wireOptions);
+var routeDto = JsonSerializer.Deserialize<plugin::KKStudioSocket.Models.Requests.RouteCommand>(routeJson, wireOptions)!;
+if (routeDto.points[1].position[2] != 6 || routeDto.points[0].easing != "linear" || routeDto.loop != false ||
+    Default("capture_at_time", "width").GetInt32() != 854 || Default("capture_at_time", "height").GetInt32() != 480)
+    throw new Exception("Route or capture contract mismatch.");
+foreach (var (tool, field, keys) in new[] {
+    ("route_create", "points", "position speed easing"), ("timeline_set_keyframes", "keys", "time value interpolation") })
+{
+    var nested = tools[tool].GetProperty("properties").GetProperty(field).GetProperty("items");
+    if (string.Join(" ", nested.GetProperty("properties").EnumerateObject().Select(p => p.Name)) != keys)
+        throw new Exception("Missing nested schema for " + tool);
+}
 
 // Compare public schema with the actual serialized nested fields on both sides.
 var fx = tools["effects_set"].GetProperty("properties");

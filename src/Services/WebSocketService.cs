@@ -31,16 +31,16 @@ public class WebSocketService : IDisposable
     {
         var code = ex is StudioCommandException studio ? studio.Code ?? "COMMAND_FAILED"
             : ex is TimeoutException ? "TIMEOUT" : "TRANSPORT_ERROR";
-        return JsonSerializer.Serialize(new { type = "error", code, message = ex.Message });
+        return JsonSerializer.Serialize(new { type = "error", ok = false, code, message = ex.Message });
     }
 
     // Keep the plugin's structured success and error payloads intact for JSON tools.
-    internal async Task<string> SendJsonAsync<TRequest>(TRequest request) where TRequest : BaseCommand
+    internal async Task<string> SendJsonAsync<TRequest>(TRequest request, int timeoutMs = 5000) where TRequest : BaseCommand
     {
         try
         {
-            return await SendRequestAsync<TRequest, string>(request)
-                ?? JsonSerializer.Serialize(new { type = "error", code = "EMPTY_RESPONSE", message = "Empty Studio response." });
+            return await SendRequestAsync<TRequest, string>(request, timeoutMs)
+                ?? JsonSerializer.Serialize(new { type = "error", ok = false, code = "EMPTY_RESPONSE", message = "Empty Studio response." });
         }
         catch (Exception ex)
         {

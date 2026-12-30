@@ -19,6 +19,17 @@ namespace KKStudioSocket.Services
         private static readonly object Sync = new object();
         private static StudioOperationState _state = StudioOperationState.Idle;
         private static int _sceneRevision = 1;
+        private static int _mutationRevision;
+
+        public static int MutationRevision
+        {
+            get { lock (Sync) { return _mutationRevision; } }
+        }
+
+        public static void Mutated()
+        {
+            lock (Sync) { _mutationRevision++; }
+        }
 
         public static StudioOperationState State
         {
@@ -62,6 +73,7 @@ namespace KKStudioSocket.Services
         {
             lock (Sync)
             {
+                _mutationRevision++;
                 _sceneRevision++;
                 return _sceneRevision;
             }

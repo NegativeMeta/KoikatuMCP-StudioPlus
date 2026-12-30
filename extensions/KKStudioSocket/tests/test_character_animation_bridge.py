@@ -91,6 +91,59 @@ class AnimationTests(unittest.TestCase):
 
     def acquire(self): return self.ok('control', characterId=5, mode='builtin')
 
+    def native(self):
+        self.acquire()
+        self.ok('set', characterId=5, group=0, category=1, no=3, speed=1.5)
+        self.info.dicAnimeLoadInfo[0][1][3].clip = 'walk'
+        ctrl = self.obj.charAnimeCtrl
+        ctrl.nameHadh = 7
+        ctrl.animator = types.SimpleNamespace(
+            Play=lambda h, layer, t: setattr(ctrl, 'normalizedTime', t), Update=lambda delta: None,
+            GetCurrentAnimatorStateInfo=lambda layer: types.SimpleNamespace(IsName=lambda name: name == 'walk'))
+        def preprocess():
+            self.obj.oiCharInfo.animeSpeed = self.actor.speed
+            self.obj.oiCharInfo.animeNormalizedTime = ctrl.normalizedTime
+        self.obj.OnSavePreprocessing = preprocess
+
+    def test_hold_frame_and_commit_without_restore(self):
+        self.native()
+        for t in [-1, float('nan'), float('inf'), True]:
+            self.assertEqual(self.call('set_time', characterId=5, normalizedTime=t)['type'], 'error')
+        self.assertEqual(self.call('set_time', characterId=5, normalizedTime=.7, speed=4)['type'], 'error')
+        self.ok('set_time', characterId=5, normalizedTime=1.25, speed=0)
+        result = self.ok('commit', characterId=5)['committed'][0]
+        self.assertEqual((result['no'], result['normalizedTime'], result['speed']), (3, 1.25, 0))
+        self.assertFalse(self.ok('get', characterId=5)['snapshotAvailable'])
+        self.assertFalse(self.controller.Enable)
+        self.assertTrue(self.other.Enable)
+        self.assertEqual(self.actor.mode, 0)
+
+    def test_commit_all_preflight_and_controller_policies(self):
+        self.native()
+        self.assertEqual(self.call('commit_all', characterIds=[5, 999])['type'], 'error')
+        self.assertEqual(self.call('commit', characterId=5, mmddPolicy='reject')['code'], 'CONTROL_CONFLICT')
+        self.gdata.mcp_animation_snapshots[5]['loading'] = True
+        self.assertEqual(self.call('commit_all')['code'], 'CONTROL_CONFLICT')
+        self.gdata.mcp_animation_snapshots[5]['loading'] = False
+        self.mmdd.deleteMotionController = lambda c: self.mmdd.motionControllers.pop(
+            next(i for i, item in self.mmdd.motionControllers.items() if item == c))
+        self.assertEqual(self.ok('commit_all', mmddPolicy='detach')['characterIds'], [5])
+        self.assertEqual(list(self.mmdd.motionControllers.values()), [self.other])
+
+    def test_guard_filters_pending_snapshots_and_controllers(self):
+        self.native()
+        self.gdata.mcp_animation_snapshots[5]['loading'] = True
+        self.other.ociChar.objectInfo = types.SimpleNamespace(dicKey=8)
+        script = (Path(__file__).parents[1] / 'src/KKStudioSocket.Core/Services/AnimationControlGuard.cs').read_text()
+        script = script.split('const string Script = @"')[1].split('";')[0]
+        for key, counts in [(-1, (1, 1, 1)), (5, (1, 1, 0)), (8, (0, 0, 1))]:
+            scope = {'filter_id': key}
+            with patch.dict(sys.modules, self.modules):
+                exec(script, scope)
+            data = json.loads(scope['animation_guard_result'])
+            self.assertIsNone(data['error'])
+            self.assertEqual((data['snapshots'], data['pendingLoads'], data['enabledControllers']), counts)
+
     def test_catalog_unicode_filter_pagination(self):
         first = self.ok('list', limit=1)
         self.assertEqual((first['total'], first['nextOffset']), (2, 1))

@@ -36,6 +36,12 @@
     <Compile Include="$(MSBuildThisFileDirectory)Commands\MapCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\StudioOperationCoordinator.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\AnimationControlGuard.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\CommandDispatcher.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\OperationRegistry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\AnimationSessionService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\BatchCatalog.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\BatchCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\StudioCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Requests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Responses.cs" />
   </ItemGroup>

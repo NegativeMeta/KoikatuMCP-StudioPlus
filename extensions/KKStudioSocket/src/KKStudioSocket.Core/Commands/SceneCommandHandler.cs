@@ -123,6 +123,8 @@ namespace KKStudioSocket.Commands
 
         #region save
 
+        private bool _prepared;
+
         private void SaveScene(SceneCommand cmd)
         {
             var studio = Studio.Studio.Instance;
@@ -152,7 +154,28 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
-            if (!CheckAnimationControl(cmd, "saving")) return;
+            var policy = cmd.animationPolicy ?? "reject";
+            if (policy == "reject")
+            {
+                if (!CheckAnimationControl(cmd, "saving")) return;
+            }
+            else if (!_prepared)
+            {
+                // Re-enter through Handle to repeat all file/revision checks after deferred restores.
+                cmd.fileName = name;
+                AnimationSessionService.Prepare(cmd, () => { _prepared = true; Handle(cmd); }, Send);
+                return;
+            }
+            else
+            {
+                var state = AnimationControlGuard.Query();
+                if (state.Error != null || state.Snapshots != 0 || state.MmddPlaying ||
+                    (policy == "commit_builtin" && state.EnabledControllers != 0))
+                {
+                    SendError("ANIMATION_CONTROL_ACTIVE", "Animation control remains active or unknown after preparation.", state.Report());
+                    return;
+                }
+            }
 
             if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Saving))
             {
@@ -164,7 +187,7 @@ namespace KKStudioSocket.Commands
             var tmp = Path.Combine(dir, TempPrefix + Guid.NewGuid().ToString("N") + ".png");
             try
             {
-                SaveCurrentScene(studio, tmp);
+                SaveCurrentScene(studio, tmp, policy != "reject");
             }
             catch (Exception ex)
             {
@@ -218,6 +241,8 @@ namespace KKStudioSocket.Commands
                     fileName = fi.Name,
                     sizeBytes = fi.Length,
                     modifiedUtc = fi.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                    animationPolicy = policy,
+                    ignoredAnimationControl = policy == "reject" && cmd.ignoreAnimationControl,
                     overwritten = exists,
                     objectCount = studio.dicObjectCtrl != null ? studio.dicObjectCtrl.Count : 0,
                     sceneRevision = StudioOperationCoordinator.SceneRevision
@@ -491,13 +516,18 @@ namespace KKStudioSocket.Commands
             if (cmd.ignoreAnimationControl) return true;
 
             var state = AnimationControlGuard.Query();
-            if (!state.IsActive) return true;
+            if (!state.IsActive)
+            {
+                if (state.Error != null)
+                    KKStudioSocketPlugin.Logger.LogWarning("Animation guard unknown during " + action + ": " + state.Error);
+                return true;
+            }
 
             var ids = state.CharacterIds.Count > 0
                 ? " Acquire/restore character_animation_control for characterIds " + string.Join(",", state.CharacterIds.Select(i => i.ToString()).ToArray()) + "."
                 : "";
             SendError("ANIMATION_CONTROL_ACTIVE",
-                "Restore character animation control before " + action + " the scene." + ids + " (or pass ignoreAnimationControl=true to proceed anyway).",
+                "Commit or restore character animation control before " + action + " the scene." + ids + " (or pass ignoreAnimationControl=true to proceed anyway).",
                 new
                 {
                     snapshots = state.Snapshots,
@@ -520,7 +550,7 @@ namespace KKStudioSocket.Commands
             SendError("STUDIO_BUSY", "Studio is busy with " + StudioOperationCoordinator.StateName + ". Retry when it is idle.", new { sceneRevision = StudioOperationCoordinator.SceneRevision });
         }
 
-        private static void SaveCurrentScene(Studio.Studio studio, string targetPath)
+        private static void SaveCurrentScene(Studio.Studio studio, string targetPath, bool strictAnimation = false)
         {
             if (studio.dicObjectCtrl != null)
             {
@@ -532,6 +562,7 @@ namespace KKStudioSocket.Commands
                     }
                     catch (Exception ex)
                     {
+                        if (strictAnimation && pair.Value is Studio.OCIChar) throw;
                         KKStudioSocketPlugin.Logger.LogWarning("OnSavePreprocessing failed for object " + pair.Key + ": " + ex.Message);
                     }
                 }

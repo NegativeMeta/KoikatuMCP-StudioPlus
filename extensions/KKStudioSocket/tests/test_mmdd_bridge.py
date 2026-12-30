@@ -97,6 +97,39 @@ class BridgeTest(unittest.TestCase):
         exec(compile(BRIDGE, 'mmdd_mcp_bridge.py', 'exec'), scope)
         return json.loads(scope['mmdd_response_json'])
 
+    def test_project_requires_initialized_director(self):
+        self.game.gdata.mmdd = None
+        for name in ('project_status', 'project_save', 'project_load', 'bake_pose'):
+            self.assertEqual(self.request(name)['code'], 'MMDD_NOT_INITIALIZED')
+
+    def test_project_save_load_preflight_and_bake_refusal(self):
+        from unittest.mock import patch
+        events = []
+        self.mmdd.isPlaying = False
+        self.mmdd.motionControllers = {}
+        self.mmdd.saveToScene = lambda slot: events.append('save:' + slot)
+        self.mmdd.cleanup = lambda: events.append('clean')
+        self.mmdd.loadFromScene = lambda slot: events.append('load:' + slot)
+        self.assertEqual(self.request('project_status')['type'], 'success')
+        self.assertEqual(self.request('bake_pose', characterId=1, frame=3)['code'], 'BAKE_POSE_UNSUPPORTED')
+        obj = object()
+        self.game.gdata.mcp_animation_snapshots = {1: {'obj': obj}}
+        class Objects(dict):
+            def ContainsKey(self, key): return key in self
+        objects = Objects({1: obj})
+        studio = types.SimpleNamespace(Studio=types.SimpleNamespace(Instance=types.SimpleNamespace(dicObjectCtrl=objects)))
+        with patch.dict(sys.modules, {'Studio': studio}):
+            self.assertEqual(self.request('project_load')['code'], 'CONTROL_CONFLICT')
+            objects.clear()
+            self.assertEqual(self.request('project_save')['type'], 'success')
+        self.game.gdata.mcp_animation_snapshots.clear()
+        module = types.SimpleNamespace(loadFromPNG=lambda *args: None)
+        with patch.dict(sys.modules, {'mmddirector': module}):
+            self.assertEqual(self.request('project_load')['code'], 'MMDD_PROJECT_MISSING')
+            module.loadFromPNG = lambda *args: {'general': {}}
+            self.assertEqual(self.request('project_load')['type'], 'success')
+        self.assertEqual(events, ['save:save', 'clean', 'load:save'])
+
     def test_seek_pauses_and_evaluates_same_frame(self):
         self.mmdd.isPlaying = True
         result = self.request('seek', frame=115)

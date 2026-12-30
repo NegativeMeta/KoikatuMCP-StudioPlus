@@ -1,0 +1,143 @@
+using System;
+using System.Diagnostics;
+using KKStudioSocket.Commands;
+using KKStudioSocket.Models.Requests;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Coordinator = KKStudioSocket.Services.StudioOperationCoordinator;
+
+namespace KKStudioSocket.Services
+{
+    internal static class CommandDispatcher
+    {
+        internal static string Error(string code, string message) =>
+            JsonConvert.SerializeObject(new { type = "error", ok = false, code, message,
+                sceneRevision = Coordinator.SceneRevision, mutationRevision = Coordinator.MutationRevision });
+
+        private static bool Mutates(string type, string command)
+        {
+            switch (type)
+            {
+                case "add": case "update": case "delete": case "hierarchy": return true;
+                case "camera": return command != "get_state" && command != "getview" && command != "object_get";
+                case "clothing": return command != "get" && command != "coordinates" && command != "accessories";
+                case "pose": return command == "rotate" || command == "reset" || command == "load_pose";
+                case "face": return command == "set";
+                case "character_animation": return command != "list" && command != "get" && command != "status";
+                case "mmdd": return command != "status" && command != "project_status" && command != "export_camera";
+                // Scene and map changes already bump both revisions in the coordinator.
+                default: return false;
+            }
+        }
+
+        internal static void Execute(JObject input, Action<string> send, bool inBatch = false)
+        {
+            var type = (input.Value<string>("type") ?? "").ToLowerInvariant();
+            var cmd = (input.Value<string>("command") ?? "").ToLowerInvariant();
+            var key = cmd.Length == 0 ? type : type + "/" + cmd;
+            var timer = Stopwatch.StartNew();
+            if (type.Length == 0)
+            {
+                send(Error("INVALID_REQUEST", "Command type is required."));
+                return;
+            }
+            var monitoring = type == "studio" || type == "ping" || key == "character_animation/status" ||
+                key == "scene/list" || key == "clothing/get" || key == "clothing/accessories" || key == "clothing/coordinates";
+            if (OperationRegistry.Current?.Name == "capture_frame" && (type == "capture_frame" || type == "screenshot"))
+            {
+                send(Error("CAPTURE_BUSY", "A synchronized capture is already pending."));
+                return;
+            }
+            if (!monitoring && (Coordinator.IsBusy || (!inBatch && OperationRegistry.Current != null)))
+            {
+                send(JsonConvert.SerializeObject(new { type = "error", ok = false, code = "STUDIO_BUSY",
+                    message = "Studio is busy. Use wait_for_idle.", operationId = OperationRegistry.Current?.Id,
+                    sceneRevision = Coordinator.SceneRevision, mutationRevision = Coordinator.MutationRevision }));
+                return;
+            }
+
+            bool tracked = type == "batch" || type == "capture_frame" || key == "map/set" || key == "map/add"
+                || (type == "scene" && cmd != "list") || key == "character_animation/set"
+                || key == "character_animation/control" || key == "mmdd/project_load" || key == "mmdd/project_save";
+            var operation = !inBatch && tracked ? new OperationRegistry(key) : null;
+            var done = false;
+            Action<string> reply = json =>
+            {
+                if (done) return;
+                JObject response;
+                try { response = JObject.Parse(json); }
+                catch (Exception ex) { response = JObject.Parse(Error("INVALID_RESPONSE", ex.Message)); }
+                done = true;
+                bool ok = response.Value<string>("type") != "error";
+                // Native loads and third-party imports can fail after changing live state.
+                var code = response.Value<string>("code");
+                if ((ok && Mutates(type, cmd)) || response.Value<bool?>("partialMutation") == true ||
+                    code == "LOAD_FAILED" || code == "SCENE_CLEAR_FAILED" || code == "MAP_CHANGE_FAILED" ||
+                    code == "ANIMATION_TIMEOUT")
+                    Coordinator.Mutated();
+                if (!ok && response["code"] == null) response["code"] = "COMMAND_FAILED";
+                response["ok"] = ok;
+                response["sceneRevision"] = Coordinator.SceneRevision;
+                response["mutationRevision"] = Coordinator.MutationRevision;
+                if (response["data"] is JObject data && data["sceneRevision"] != null)
+                    data["mutationRevision"] = Coordinator.MutationRevision;
+                if (response["elapsedMs"] == null) response["elapsedMs"] = timer.ElapsedMilliseconds;
+                if (ok && response["warnings"] == null)
+                    response["warnings"] = (response["data"] as JObject)?["warnings"] ?? new JArray();
+                if (operation != null)
+                {
+                    operation.Complete(ok, response.Value<string>("code"));
+                    response["operationId"] = operation.Id;
+                }
+                send(response.ToString(Formatting.None));
+            };
+
+            try
+            {
+                switch (type)
+                {
+                    case "ping": new PingCommandHandler(reply).Handle(input.ToObject<PingCommand>()); break;
+                    case "tree": new TreeCommandHandler(reply).Handle(input.ToObject<TreeCommand>()); break;
+                    case "item": new ItemCommandHandler(reply).Handle(input.ToObject<ItemCommand>()); break;
+                    case "update": new UpdateCommandHandler(reply).Handle(input.ToObject<UpdateCommand>()); break;
+                    case "add": new AddCommandHandler(reply).Handle(input.ToObject<AddCommand>()); break;
+                    case "hierarchy": new HierarchyCommandHandler(reply).Handle(input.ToObject<HierarchyCommand>()); break;
+                    case "delete": new DeleteCommandHandler(reply).Handle(input.ToObject<DeleteCommand>()); break;
+                    case "camera": new CameraCommandHandler(reply).Handle(input.ToObject<CameraCommand>()); break;
+                    case "spatial": new SpatialCommandHandler(reply).Handle(input.ToObject<SpatialCommand>()); break;
+                    case "capture_frame":
+                    case "screenshot":
+                        var capture = input.ToObject<ScreenshotCommand>();
+                        capture.type = type;
+                        new ScreenshotCommandHandler(reply).Handle(capture);
+                        break;
+                    case "scene": new SceneCommandHandler(reply).Handle(input.ToObject<SceneCommand>()); break;
+                    case "clothing": new ClothingCommandHandler(reply).Handle(input.ToObject<ClothingCommand>()); break;
+                    case "pose": new PoseCommandHandler(reply).Handle(input.ToObject<PoseCommand>()); break;
+                    case "face": new ExpressionCommandHandler(reply).Handle(input.ToObject<FaceCommand>()); break;
+                    case "map": new MapCommandHandler(reply).Handle(input.ToObject<StudioMapCommand>()); break;
+                    case "character_animation":
+                        if (cmd == "status")
+                        {
+                            var id = input.ToObject<CharacterAnimationCommand>().characterId;
+                            if (id < 0) throw new CommandException("INVALID_ARGUMENT", "characterId must be non-negative.");
+                            reply(JsonConvert.SerializeObject(new { type = "success", data = AnimationControlGuard.Query(id).Report() }));
+                        }
+                        else new MmddCommandHandler(reply).Handle(input.ToString(Formatting.None), "character_animation_mcp_bridge.py");
+                        break;
+                    case "mmdd": new MmddCommandHandler(reply).Handle(input.ToString(Formatting.None)); break;
+                    case "studio": new StudioCommandHandler(reply).Handle(input.ToObject<AutomationCommand>()); break;
+                    case "batch":
+                        if (inBatch) throw new CommandException("INVALID_COMMAND", "Nested batches are not supported.");
+                        new BatchCommandHandler(reply).Handle(input.ToObject<BatchCommand>(), operation);
+                        break;
+                    default: reply(Error("INVALID_COMMAND", "Unsupported command type: " + type)); break;
+                }
+            }
+            catch (Exception ex)
+            {
+                reply(Error((ex as CommandException)?.Code ?? "INVALID_REQUEST", ex.Message));
+            }
+        }
+    }
+}

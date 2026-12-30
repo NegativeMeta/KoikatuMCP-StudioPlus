@@ -1,4 +1,5 @@
 // Offline contract check. No host, sockets, Studio or tool invocations.
+extern alias plugin;
 using System.Reflection;
 using System.Text.Json;
 using KKStudioSocket.Models.Requests;
@@ -32,8 +33,8 @@ var legacy = """
     screenshot
     """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 var missing = legacy.Except(tools.Keys).ToArray();
-if (missing.Length != 0 || tools.Count != 73)
-    throw new Exception($"Expected 73 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
+if (missing.Length != 0 || tools.Count != 88)
+    throw new Exception($"Expected 88 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
 
 void Check(string tool, string parameters, string required = "")
 {
@@ -68,6 +69,47 @@ Check("camera_getview", "");
 Check("camera_switch", "cameraId", "cameraId");
 Check("camera_free", "");
 
+Check("animation_control_status", "characterId");
+Check("character_animation_commit", "characterId mmddPolicy", "characterId");
+Check("character_animation_set_time", "characterId normalizedTime speed", "characterId normalizedTime");
+Check("animation_commit_all", "characterIds mmddPolicy");
+Check("save_scene", "fileName overwrite expectedSceneRevision ignoreAnimationControl animationPolicy");
+Check("load_scene", "fileName confirmReplace backupCurrent expectedSceneRevision ignoreAnimationControl", "fileName confirmReplace");
+Check("new_scene", "confirmReplace backupCurrent ignoreAnimationControl", "confirmReplace");
+foreach (var name in new[] { "mmdd_project_save", "mmdd_project_load", "mmdd_project_status", "studio_status", "studio_capabilities" })
+    Check(name, "");
+Check("mmdd_bake_pose", "characterId frame", "characterId frame");
+Check("scene_inspect", "include depth");
+Check("batch_execute", "operations expectedSceneRevision mode dryRun expectedMutationRevision", "operations");
+Check("operation_status", "operationId", "operationId");
+Check("operation_cancel", "operationId", "operationId");
+Check("wait_for_idle", "timeoutMs");
+
+JsonElement Default(string tool, string field) => tools[tool].GetProperty("properties").GetProperty(field).GetProperty("default");
+if (Default("character_animation_commit", "mmddPolicy").GetString() != "disable" ||
+    Default("animation_commit_all", "mmddPolicy").GetString() != "disable" ||
+    Default("save_scene", "animationPolicy").GetString() != "reject" ||
+    Default("save_scene", "ignoreAnimationControl").GetBoolean() ||
+    Default("batch_execute", "mode").GetString() != "stop_on_error" ||
+    Default("batch_execute", "dryRun").GetBoolean() ||
+    Default("wait_for_idle", "timeoutMs").GetInt32() != 30000)
+    throw new Exception("Unexpected automation defaults.");
+
+var operation = tools["batch_execute"].GetProperty("properties").GetProperty("operations").GetProperty("items");
+if (operation.GetProperty("required")[0].GetString() != "tool") throw new Exception("BatchOperation requires tool.");
+foreach (var name in new[] { "tool", "ref", "args" }) operation.GetProperty("properties").GetProperty(name);
+var batch = JsonSerializer.Deserialize<BatchOperation[]>("""
+    [{"tool":"add_folder","ref":"root","args":{"name":"Folder"}},
+     {"tool":"update_transform","args":{"objectId":"$root.objectId","position":[1,2,3]}}]
+    """)!;
+var wire = JsonSerializer.SerializeToElement(new BatchCommand {
+    type = "batch", operations = batch, expectedMutationRevision = 0
+}, new JsonSerializerOptions { IncludeFields = true });
+if (wire.GetProperty("operations")[0].GetProperty("ref").GetString() != "root" ||
+    wire.GetProperty("operations")[1].GetProperty("args").GetProperty("objectId").GetString() != "$root.objectId" ||
+    wire.GetProperty("expectedMutationRevision").GetInt32() != 0)
+    throw new Exception("Batch wire format lost an ID, revision or reference.");
+
 var capture = tools["capture_frame"].GetProperty("properties");
 if (capture.GetProperty("width").GetProperty("default").GetInt32() != 854 ||
     capture.GetProperty("height").GetProperty("default").GetInt32() != 480 ||
@@ -84,4 +126,5 @@ foreach (var name in new[] { "objectId", "bone", "offset" })
 var target = JsonSerializer.Deserialize<TargetRef>("""{"objectId":12,"bone":"cf_j_head","offset":[0,0.05,0]}""");
 if (target?.objectId != 12 || target.bone != "cf_j_head" || target.offset?[1] != 0.05f)
     throw new Exception("TargetRef did not deserialize correctly.");
-Console.WriteLine($"Found {tools.Count} unique tools. Camera, spatial, capture and update contracts passed.");
+plugin::BatchChecks.Check(tools.Keys.ToArray());
+Console.WriteLine($"Found {tools.Count} unique tools. Camera, spatial, capture, update, persistence and automation contracts passed.");

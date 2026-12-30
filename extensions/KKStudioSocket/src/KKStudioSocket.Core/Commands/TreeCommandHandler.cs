@@ -67,7 +67,7 @@ namespace KKStudioSocket.Commands
             }
             catch (Exception ex)
             {
-                KKStudioSocketPlugin.Logger.LogError($"Tree command processing error: {ex.Message}");
+                SendFailure(ex);
             }
         }
 

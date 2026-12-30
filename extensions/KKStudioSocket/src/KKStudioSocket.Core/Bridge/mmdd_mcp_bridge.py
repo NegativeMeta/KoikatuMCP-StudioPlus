@@ -3,15 +3,68 @@ import json
 import os
 
 
+def failure(code, message):
+    return {'type': 'error', 'code': code, 'message': message}
+
+
+def has_live_snapshots(game):
+    snapshots = getattr(game.gdata, 'mcp_animation_snapshots', {})
+    if not snapshots:
+        return False
+    from Studio import Studio
+    objects = Studio.Instance.dicObjectCtrl
+    return any(objects.ContainsKey(key) and objects[key] == saved['obj'] for key, saved in snapshots.items())
+
+
+def project(game, mmdd, command):
+    config = getattr(game.gdata, 'mmdd_config', None)
+    if command == 'bake_pose':
+        return failure('BAKE_POSE_UNSUPPORTED', 'MMDD dummy bones and IK cannot be mapped reliably to persistent Studio FK. Pose unchanged.')
+    if command != 'project_status':
+        if mmdd.isPlaying or has_live_snapshots(game):
+            return failure('CONTROL_CONFLICT', 'Pause MMDD and resolve native animation snapshots first')
+        if command == 'project_save':
+            mmdd.saveToScene('save')
+        else:
+            from mmddirector import loadFromPNG
+            # The automatic load hook clears all tracks. Check the slot before doing so.
+            setting = loadFromPNG('mmddirectorData', 'save')
+            if not setting or 'general' not in setting:
+                return failure('MMDD_PROJECT_MISSING', 'No MMDD project in the current scene save slot')
+            try:
+                mmdd.cleanup()
+                error = mmdd.loadFromScene('save')
+            except Exception as exc:
+                error = str(exc) or 'MMDD import failed'
+            if error:
+                result = failure('MMDD_PROJECT_LOAD_FAILED', str(error))
+                result['partialMutation'] = True
+                return result
+    return {'type': 'success', 'command': command, 'data': {
+        'initialized': True, 'slot': 'save', 'dataSet': 'mmddirectorData',
+        'autoSave': getattr(config, 'autoSave', None), 'autoLoad': getattr(config, 'autoLoad', None),
+        'sceneDataSupported': getattr(game, 'isSceneDataSaveSupported', None),
+        'isPlaying': bool(mmdd.isPlaying), 'frame': float(mmdd.curFrame),
+        'cameraCount': len(mmdd.cameraControllers),
+        'motions': [{'actor': str(aid), 'enabled': bool(c.Enable),
+                     'characterId': getattr(getattr(getattr(c, 'ociChar', None), 'objectInfo', None), 'dicKey', None)}
+                    for aid, c in mmdd.motionControllers.items()]}}
+
+
 def dispatch(request):
-    import vngameengine
-    game = vngameengine.vnge_game
-    if game is None or not hasattr(game.gdata, 'mmdd'):
-        raise ValueError('MMDD is not initialized. Open VNGE > Utilities > MMD Director first.')
+    try:
+        import vngameengine
+        game = getattr(vngameengine, 'vnge_game', None)
+    except ImportError:
+        game = None
+    if getattr(getattr(game, 'gdata', None), 'mmdd', None) is None:
+        return failure('MMDD_NOT_INITIALIZED', 'MMDD is not initialized. Open VNGE > Utilities > MMD Director first.')
     if vngameengine.vnge_version != '42.9':
         raise ValueError('Unsupported VNGE version; this adapter targets 42.9 / MMDD 2.9.4.')
     mmdd = game.gdata.mmdd
     command = request.get('command')
+    if command in ('project_status', 'project_save', 'project_load', 'bake_pose'):
+        return project(game, mmdd, command)
     if command not in ('status', 'pause', 'seek', 'play', 'load_camera', 'record_camera', 'export_camera'):
         raise ValueError('Unsupported MMDD command')
 
@@ -114,4 +167,4 @@ def dispatch(request):
 try:
     mmdd_response_json = json.dumps(dispatch(json.loads(mmdd_request_json)))
 except Exception as error:
-    mmdd_response_json = json.dumps({'type': 'error', 'message': str(error)})
+    mmdd_response_json = json.dumps(failure('MMDD_FAILED', str(error)))

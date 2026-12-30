@@ -137,6 +137,59 @@ namespace KKStudioSocket.Models.Requests
     }
 
     [Serializable]
+    public class AutomationCommand : BaseCommand
+    {
+        public string command;
+        public string mcpVersion;
+        public string operationId;
+        public int? timeoutMs;
+        public string[] include;
+        public int? depth;
+    }
+
+    [Serializable]
+    public class BatchOperation
+    {
+        public string tool { get; set; }
+        public string @ref { get; set; }
+        public Newtonsoft.Json.Linq.JObject args { get; set; }
+    }
+
+    [Serializable]
+    public class BatchCommand : BaseCommand
+    {
+        public BatchOperation[] operations;
+        public int? expectedSceneRevision;
+        public int? expectedMutationRevision;
+        public string mode;
+        public bool dryRun;
+        public string mcpVersion;
+    }
+
+    [Serializable]
+    public class CharacterAnimationCommand : BaseCommand
+    {
+        public string command;
+        public int? characterId;
+        public int[] characterIds;
+        public string mmddPolicy;
+        public float? normalizedTime;
+        public float? speed;
+        public string mode;
+        public int? group, category, no, offset, limit;
+        public string search;
+        public bool refresh;
+    }
+
+    [Serializable]
+    public class MmddCommand : BaseCommand
+    {
+        public string command;
+        public int? frame, characterId, cameraIndex;
+        public string path;
+    }
+
+    [Serializable]
     public class SceneCommand : BaseCommand
     {
         public string command;
@@ -151,6 +204,7 @@ namespace KKStudioSocket.Models.Requests
         public bool includeBackups;
         public int expectedSceneRevision;
         public bool ignoreAnimationControl;
+        public string animationPolicy;
     }
 
     [Serializable]

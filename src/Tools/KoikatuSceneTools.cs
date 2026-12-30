@@ -34,7 +34,8 @@ public static class KoikatuSceneTools
         [Description("Simple file name with or without .png (no path separators). Optional.")] string? fileName = null,
         [Description("Replace an existing scene with the same name (default false)")] bool overwrite = false,
         [Description("Optional: refuse to save if the scene revision differs from this value")] int? expectedSceneRevision = null,
-        [Description("Proceed even if VNGE animation control / MMDD controllers are active (default false: refuses with ANIMATION_CONTROL_ACTIVE)")] bool ignoreAnimationControl = false) =>
+        [Description("Proceed even if VNGE animation control / MMDD controllers are active (default false: refuses with ANIMATION_CONTROL_ACTIVE)")] bool ignoreAnimationControl = false,
+        [Description("reject (default), commit_builtin (release temporary native snapshots), restore (wait for originals and stage re-enabled MMDD tracks), preserve_mmdd (stage MMDD extended data), or bake_pose (unsupported until FK conversion is safe). Legacy ignoreAnimationControl bypasses reject only.")] string animationPolicy = "reject") =>
         Send(webSocketService, new SceneCommand
         {
             type = "scene",
@@ -42,6 +43,7 @@ public static class KoikatuSceneTools
             fileName = fileName,
             overwrite = overwrite,
             expectedSceneRevision = expectedSceneRevision,
+            animationPolicy = animationPolicy,
             ignoreAnimationControl = ignoreAnimationControl
         }, 120000);
 
@@ -88,7 +90,7 @@ public static class KoikatuSceneTools
         }
         catch (Exception ex)
         {
-            return JsonSerializer.Serialize(new { type = "error", message = ex.Message });
+            return WebSocketService.ErrorJson(ex);
         }
     }
 }

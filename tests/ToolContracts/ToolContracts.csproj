@@ -1,11 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <BuildInParallel>false</BuildInParallel>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Plugin/**/*.cs" />
+    <ProjectReference Include="Plugin/Plugin.csproj" Aliases="plugin" />
     <ProjectReference Include="../../src/KoikatuMCP.csproj" />
   </ItemGroup>
 </Project>

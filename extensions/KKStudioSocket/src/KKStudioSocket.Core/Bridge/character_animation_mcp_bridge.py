@@ -142,6 +142,77 @@ def restore(actor, snapshot, mmdd):
                 raise ValueError('MMDD control restoration failed; snapshot retained for retry')
 
 
+def conflict(message):
+    error = ValueError(message)
+    error.code = 'CONTROL_CONFLICT'
+    raise error
+
+
+def commit(request, snapshots, objects, mmdd, info):
+    policy = request.get('mmddPolicy', 'disable')
+    if policy not in ('disable', 'detach', 'reject'):
+        raise ValueError('mmddPolicy must be disable, detach or reject')
+    if mmdd is not None and mmdd.isPlaying:
+        conflict('Pause MMDD before committing animation')
+    ids = request.get('characterIds')
+    if request['command'] == 'commit':
+        ids = [request.get('characterId')]
+    if ids is None:
+        ids = sorted(snapshots.keys())
+    if not isinstance(ids, list):
+        raise ValueError('characterIds must be an array')
+    # Validate the complete selection before touching controllers or releasing snapshots.
+    selected = []
+    from vnactor import ActorCharaStudio
+    seen = set()
+    for key in ids:
+        integer(key, 'characterId')
+        if key in seen:
+            raise ValueError('Duplicate characterId')
+        seen.add(key)
+        saved = snapshots.get(key)
+        if saved is None or saved.get('loading'):
+            conflict('Expected a ready builtin snapshot for character %s' % key)
+        obj = objects[key]
+        actor = ActorCharaStudio(obj)
+        if actor.get_kinematic() != 0:
+            conflict('FK or IK owns the body of character %s' % key)
+        ai = obj.oiCharInfo.animeInfo
+        animation(info, ai.group, ai.category, ai.no)
+        entry = info.dicAnimeLoadInfo[ai.group][ai.category][ai.no]
+        ctrl = obj.charAnimeCtrl
+        if not ctrl.animator.GetCurrentAnimatorStateInfo(0).IsName(entry.clip):
+            conflict('Animator is not playing the selected Studio clip for character %s' % key)
+        motion = controllers(mmdd, obj)
+        if policy == 'reject' and motion:
+            conflict('MMDD motion is bound to character %s' % key)
+        if any(c.Enable for c in motion):
+            conflict('MMDD reacquired character %s. Restore and acquire builtin again.' % key)
+        selected.append((key, obj, motion))
+    results = []
+    for key, obj, motion in selected:
+        for c in motion:
+            if policy == 'detach':
+                mmdd.deleteMotionController(c)
+                if c in mmdd.motionControllers.values():
+                    raise ValueError('MMDD did not detach the controller')
+            else:
+                c.setEnable(False)
+                if c.Enable:
+                    conflict('MMDD did not release bone control')
+        # Do not reload the previous animation. Studio reads Animator time here and again on save.
+        obj.OnSavePreprocessing()
+        ai = obj.oiCharInfo.animeInfo
+        results.append({'characterId': key, 'group': ai.group, 'category': ai.category, 'no': ai.no,
+                        'speed': float(obj.oiCharInfo.animeSpeed),
+                        'normalizedTime': float(obj.oiCharInfo.animeNormalizedTime),
+                        'motionControllers': len(motion), 'snapshotAvailable': False})
+    for key in ids:
+        del snapshots[key]
+    return {'type': 'success', 'command': request['command'],
+            'data': {'committed': results, 'characterIds': ids, 'mmddPolicy': policy}}
+
+
 def dispatch(request):
     import vngameengine
     from Studio import Studio, Info, OCIChar
@@ -151,7 +222,7 @@ def dispatch(request):
         raise ValueError('Initialize VNGE 42.9 in CharaStudio first')
     info = Info.Instance
     command = request.get('command')
-    if command not in ('list', 'get', 'set', 'control'):
+    if command not in ('list', 'get', 'set', 'control', 'commit', 'commit_all', 'set_time'):
         raise ValueError('Unsupported character animation command')
 
     if command == 'list':
@@ -183,12 +254,7 @@ def dispatch(request):
                 'metadata': cached['metadata'],
                 'idScope': 'current game runtime; requery after mod changes'}}
 
-    char_id = integer(request.get('characterId'), 'characterId')
     objects = Studio.Instance.dicObjectCtrl
-    if not objects.ContainsKey(char_id) or not isinstance(objects[char_id], OCIChar):
-        raise ValueError('characterId must identify an existing OCIChar in the scene tree')
-    obj = objects[char_id]
-    actor = ActorCharaStudio(obj)
     mmdd = getattr(game.gdata, 'mmdd', None)
     if not hasattr(game.gdata, 'mcp_animation_snapshots'):
         game.gdata.mcp_animation_snapshots = {}
@@ -197,6 +263,13 @@ def dispatch(request):
     for key in list(snapshots.keys()):
         if not objects.ContainsKey(key) or objects[key] != snapshots[key]['obj']:
             del snapshots[key]
+    if command in ('commit', 'commit_all'):
+        return commit(request, snapshots, objects, mmdd, info)
+    char_id = integer(request.get('characterId'), 'characterId')
+    if not objects.ContainsKey(char_id) or not isinstance(objects[char_id], OCIChar):
+        raise ValueError('characterId must identify an existing OCIChar in the scene tree')
+    obj = objects[char_id]
+    actor = ActorCharaStudio(obj)
     saved = snapshots.get(char_id)
     motion = controllers(mmdd, obj)
     if command in ('control', 'set') and saved is not None and saved.get('loading'):
@@ -204,7 +277,32 @@ def dispatch(request):
     if command in ('control', 'set') and mmdd is not None and mmdd.isPlaying:
         raise ValueError('Pause MMDD before changing built-in animation control')
 
-    if command == 'control':
+    if command == 'set_time':
+        if (saved is None or saved.get('loading') or actor.get_kinematic() != 0 or
+                any(c.Enable for c in motion) or (mmdd is not None and mmdd.isPlaying)):
+            conflict('Acquire builtin control and wait for loading with MMDD paused and FK/IK off')
+        t = request.get('normalizedTime')
+        speed = request.get('speed')
+        for value, label in [(t, 'normalizedTime'), (speed if speed is not None else 0, 'speed')]:
+            if (isinstance(value, bool) or not isinstance(value, (int, float, long)) or
+                    math.isnan(value) or math.isinf(value) or value < 0):
+                raise ValueError(label + ' must be non-negative and finite')
+        if speed is not None and speed > 3:
+            raise ValueError('speed must be between 0 and 3')
+        ctrl = obj.charAnimeCtrl
+        ai = obj.oiCharInfo.animeInfo
+        entry = info.dicAnimeLoadInfo[ai.group][ai.category][ai.no]
+        if not ctrl.animator.GetCurrentAnimatorStateInfo(0).IsName(entry.clip):
+            conflict('The active Animator state does not match the native clip')
+        ctrl.animator.Play(ctrl.nameHadh, 0, t)
+        ctrl.animator.Update(0)
+        if not abs(float(ctrl.normalizedTime) - t) <= .001:
+            raise ValueError('Animator did not accept normalizedTime')
+        if speed is not None:
+            actor.set_anime_speed(speed)
+            if not abs(float(actor.get_anime_speed()) - speed) <= .001:
+                raise ValueError('Studio did not accept speed')
+    elif command == 'control':
         mode = request.get('mode')
         if mode == 'builtin':
             if saved is not None and (actor.get_kinematic() != 0 or any(c.Enable for c in motion)):
@@ -326,6 +424,7 @@ def defer_animation_result(request, result, send):
             saved['loading'] = False
             print(traceback.format_exc())
             send(json.dumps({'type': 'error', 'message': unicode(error),
+                             'code': 'ANIMATION_VERIFICATION_FAILED', 'partialMutation': True,
                              'snapshotAvailable': request['characterId'] in game.gdata.mcp_animation_snapshots}, ensure_ascii=False))
         return True
 
@@ -342,4 +441,5 @@ try:
         mmdd_response_json = json.dumps(result, ensure_ascii=False)
 except Exception as error:
     print(traceback.format_exc())
-    mmdd_response_json = json.dumps({'type': 'error', 'message': unicode(error)}, ensure_ascii=False)
+    mmdd_response_json = json.dumps({'type': 'error', 'code': getattr(error, 'code', 'ANIMATION_FAILED'),
+                                     'message': unicode(error)}, ensure_ascii=False)

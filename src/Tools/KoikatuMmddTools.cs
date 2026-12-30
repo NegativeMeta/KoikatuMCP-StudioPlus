@@ -47,6 +47,26 @@ public static class KoikatuMmddTools
         [Description("Optional zero-based MMDD camera track index; otherwise use the active main camera track")] int? cameraIndex = null) =>
         Send(webSocketService, "export_camera", path: path, cameraIndex: cameraIndex, timeoutMs: 30000);
 
+    [McpServerTool, Description("Inspect initialized MMD Director, scene persistence support, automatic hooks and motion bindings.")]
+    public static Task<string> MmddProjectStatus(WebSocketService webSocketService) =>
+        Project(webSocketService, "project_status");
+
+    [McpServerTool, Description("Stage the paused MMDD project in scene extended data (save slot). Use save_scene with preserve_mmdd to write a PNG.")]
+    public static Task<string> MmddProjectSave(WebSocketService webSocketService) =>
+        Project(webSocketService, "project_save");
+
+    [McpServerTool, Description("Replace the paused MMDD project from the current trusted scene's extended save slot. Unsaved project edits will be lost.")]
+    public static Task<string> MmddProjectLoad(WebSocketService webSocketService) =>
+        Project(webSocketService, "project_load");
+
+    [McpServerTool, Description("Compatibility probe. MMDD dummy bones and post-IK evaluation have no verified lossless Studio FK conversion. Returns BAKE_POSE_UNSUPPORTED without changing the frame or pose.")]
+    public static Task<string> MmddBakePose(WebSocketService webSocketService, int characterId, int frame) =>
+        webSocketService.SendJsonAsync(new MmddCommand {
+            type = "mmdd", command = "bake_pose", characterId = characterId, frame = frame });
+
+    private static Task<string> Project(WebSocketService service, string command) =>
+        service.SendJsonAsync(new MmddCommand { type = "mmdd", command = command }, 120000);
+
     private static async Task<string> Send(
         WebSocketService service, string command, int? frame = null, string? path = null,
         int? cameraIndex = null, int timeoutMs = 5000)

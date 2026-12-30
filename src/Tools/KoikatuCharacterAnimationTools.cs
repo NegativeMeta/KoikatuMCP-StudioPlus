@@ -29,11 +29,35 @@ public static class KoikatuCharacterAnimationTools
             type = "character_animation", command = "set", characterId = characterId,
             group = group, category = category, no = no, speed = speed });
 
-    [McpServerTool, Description("mode=builtin snapshots animation/speed and IK/FK, disables only this character's MMDD bone controllers and IK/FK. mode=restore restores that snapshot, preserving tracks and camera keys. MMDD must be paused. Restore before saving/reloading scenes or closing Studio; snapshots are memory-only.")]
+    [McpServerTool, Description("mode=builtin snapshots animation/speed and IK/FK, disables only this character's MMDD bone controllers and IK/FK. mode=restore restores that snapshot, preserving tracks and camera keys. MMDD must be paused. Commit or restore before saving/reloading scenes or closing Studio; snapshots are memory-only.")]
     public static Task<string> CharacterAnimationControl(WebSocketService webSocketService,
         int characterId, string mode) =>
         Send(webSocketService, new CharacterAnimationCommand {
             type = "character_animation", command = "control", characterId = characterId, mode = mode });
+
+    [McpServerTool, Description("Read the animation guard without acquiring control. Inspect known/error before interpreting zero counts. Optional character filter, global MMDD playback.")]
+    public static Task<string> AnimationControlStatus(WebSocketService webSocketService, int? characterId = null) =>
+        webSocketService.SendJsonAsync(new CharacterAnimationCommand {
+            type = "character_animation", command = "status", characterId = characterId });
+
+    [McpServerTool, Description("Keep the acquired native animation and release its snapshot. MMDD must be paused and FK/IK off. disable keeps tracks disabled, reject refuses any bound track, detach removes motion and linked morph tracks. Save the scene separately.")]
+    public static Task<string> CharacterAnimationCommit(WebSocketService webSocketService,
+        int characterId, string mmddPolicy = "disable") =>
+        webSocketService.SendJsonAsync(new CharacterAnimationCommand {
+            type = "character_animation", command = "commit", characterId = characterId, mmddPolicy = mmddPolicy });
+
+    [McpServerTool, Description("Commit selected acquired snapshots or all by default. Policies are disable, reject and detach (deletes linked motion and morph tracks). Save the scene separately.")]
+    public static Task<string> AnimationCommitAll(WebSocketService webSocketService,
+        int[]? characterIds = null, string mmddPolicy = "disable") =>
+        webSocketService.SendJsonAsync(new CharacterAnimationCommand {
+            type = "character_animation", command = "commit_all", characterIds = characterIds, mmddPolicy = mmddPolicy }, 30000);
+
+    [McpServerTool, Description("Evaluate an acquired native animation at a non-negative normalized time (including loops). Optional speed 0 to 3. Use 0 to hold the frame for capture.")]
+    public static Task<string> CharacterAnimationSetTime(WebSocketService webSocketService,
+        int characterId, float normalizedTime, float? speed = null) =>
+        webSocketService.SendJsonAsync(new CharacterAnimationCommand {
+            type = "character_animation", command = "set_time", characterId = characterId,
+            normalizedTime = normalizedTime, speed = speed });
 
     private static async Task<string> Send(WebSocketService service, CharacterAnimationCommand request)
     {

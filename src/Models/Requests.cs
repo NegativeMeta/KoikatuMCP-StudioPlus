@@ -114,6 +114,9 @@ namespace KKStudioSocket.Models.Requests
     public class CharacterAnimationCommand : BaseCommand
     {
         public required string command;
+        public int[]? characterIds;
+        public string? mmddPolicy;
+        public float? normalizedTime;
         public int? characterId;
         public int? group;
         public int? category;
@@ -131,6 +134,7 @@ namespace KKStudioSocket.Models.Requests
     {
         public required string command;
         public int? frame;
+        public int? characterId;
         public string? path;
         public int? cameraIndex;
     }
@@ -162,6 +166,36 @@ namespace KKStudioSocket.Models.Requests
     }
 
     [Serializable]
+    public class AutomationCommand : BaseCommand
+    {
+        public string? command;
+        public string? mcpVersion;
+        public string? operationId;
+        public int? timeoutMs;
+        public string[]? include;
+        public int? depth;
+    }
+
+    [Serializable]
+    public class BatchOperation
+    {
+        public required string tool { get; set; }
+        public string? @ref { get; set; }
+        public Dictionary<string, System.Text.Json.JsonElement>? args { get; set; }
+    }
+
+    [Serializable]
+    public class BatchCommand : BaseCommand
+    {
+        public BatchOperation[]? operations;
+        public int? expectedSceneRevision;
+        public int? expectedMutationRevision;
+        public string? mode;
+        public bool dryRun;
+        public string? mcpVersion;
+    }
+
+    [Serializable]
     public class SceneCommand : BaseCommand
     {
         public required string command;
@@ -176,6 +210,7 @@ namespace KKStudioSocket.Models.Requests
         public bool includeBackups;
         public int? expectedSceneRevision;
         public bool ignoreAnimationControl;
+        public string? animationPolicy;
     }
 
     [Serializable]

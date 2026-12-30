@@ -119,4 +119,29 @@ namespace KKStudioSocket.Models.Requests
         public bool? transparency; // Include alpha channel (default: false)
         public bool? mark; // Include capture mark (default: true)
     }
+
+    [Serializable]
+    public class SceneCommand : BaseCommand
+    {
+        public required string command;
+        public string? fileName;
+        public bool overwrite;
+        public string? search;
+        public int offset;
+        public int limit = 50;
+        public string? order;
+    }
+
+    [Serializable]
+    public class ClothingCommand : BaseCommand
+    {
+        public required string command;
+        public int objectId;
+        public string? category;
+        public string? state;
+        public int? slot;
+        public bool? all;
+        public bool? visible;
+        public bool? includeAccessories;
+    }
 }

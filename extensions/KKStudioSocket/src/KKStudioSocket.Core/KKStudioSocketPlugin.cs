@@ -261,6 +261,30 @@ namespace KKStudioSocket
                         }
                         break;
 
+                    case "scene":
+                        var sceneCmd = JsonConvert.DeserializeObject<SceneCommand>(e.Data);
+                        if (sceneCmd != null)
+                        {
+                            EnqueueAction(() =>
+                            {
+                                var sceneHandler = new SceneCommandHandler(Send);
+                                sceneHandler.Handle(sceneCmd);
+                            });
+                        }
+                        break;
+
+                    case "clothing":
+                        var clothingCmd = JsonConvert.DeserializeObject<ClothingCommand>(e.Data);
+                        if (clothingCmd != null)
+                        {
+                            EnqueueAction(() =>
+                            {
+                                var clothingHandler = new ClothingCommandHandler(Send);
+                                clothingHandler.Handle(clothingCmd);
+                            });
+                        }
+                        break;
+
                     default:
                         KKStudioSocketPlugin.Logger.LogWarning($"Unsupported command type: {baseCommand.type}");
                         break;

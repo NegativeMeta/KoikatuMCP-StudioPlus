@@ -486,3 +486,4 @@ source-sha256.json
 .env.*
 *.key
 *.pem
+dist-studioplus/

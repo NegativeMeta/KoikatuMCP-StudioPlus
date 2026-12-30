@@ -60,6 +60,9 @@ namespace KKStudioSocket.Commands
                     case "accessory":
                         SetAccessoryVisibility(cmd);
                         break;
+                    case "preset":
+                        ApplyPreset(cmd);
+                        break;
                     default:
                         SendError("INVALID_COMMAND", "Unsupported clothing command: " + cmd.command);
                         break;
@@ -426,6 +429,97 @@ namespace KKStudioSocket.Commands
                     objectId = cmd.objectId,
                     slot = slot,
                     visible = actual
+                }
+            }));
+        }
+
+        private void ApplyPreset(ClothingCommand cmd)
+        {
+            var oci = FindCharacter(cmd.objectId);
+            if (oci == null)
+            {
+                SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
+                return;
+            }
+
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
+            var plan = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "dressed", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "top", "wear" }, { "bottom", "wear" }, { "bra", "wear" }, { "panties", "wear" }, { "gloves", "wear" }, { "pantyhose", "wear" }, { "socks", "wear" }, { "shoes", "wear" } } },
+                { "nude", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "top", "off" }, { "bottom", "off" }, { "bra", "off" }, { "panties", "off" }, { "gloves", "off" }, { "pantyhose", "off" }, { "socks", "off" }, { "shoes", "off" } } },
+                { "underwear", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "top", "off" }, { "bottom", "off" }, { "bra", "wear" }, { "panties", "wear" }, { "gloves", "off" }, { "pantyhose", "off" }, { "socks", "off" }, { "shoes", "off" } } },
+                { "topless", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "top", "off" } } },
+                { "bottomless", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "bottom", "off" }, { "panties", "off" } } },
+                { "half", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "top", "half" }, { "bottom", "half" }, { "bra", "half" }, { "panties", "half" } } }
+            };
+
+            Dictionary<string, string> statesPlan = null;
+            string presetName;
+            if (cmd.states != null && cmd.states.Count > 0)
+            {
+                statesPlan = new Dictionary<string, string>(cmd.states, StringComparer.OrdinalIgnoreCase);
+                presetName = "custom";
+            }
+            else if (!string.IsNullOrEmpty(cmd.preset) && plan.TryGetValue(cmd.preset.Trim(), out statesPlan))
+            {
+                presetName = cmd.preset.Trim().ToLower();
+            }
+            else
+            {
+                SendError("INVALID_PRESET", "Unknown preset. Valid presets: " + string.Join(", ", plan.Keys.Select(k => k.ToLower()).ToArray()) + ", or pass states {category: state}.");
+                return;
+            }
+
+            var cha = oci.charInfo;
+            var before = SnapStates(oci.charFileStatus);
+            var applied = new Dictionary<string, string>();
+            var skipped = new List<Dictionary<string, string>>();
+
+            foreach (var kv in statesPlan)
+            {
+                int index;
+                if (!TryResolveCategory(kv.Key, oci, out index))
+                {
+                    skipped.Add(new Dictionary<string, string> { { "category", kv.Key }, { "reason", "INVALID_CATEGORY" } });
+                    continue;
+                }
+                byte code;
+                if (kv.Value == null || !StateCode.TryGetValue(kv.Value.Trim(), out code))
+                {
+                    skipped.Add(new Dictionary<string, string> { { "category", CategoryNames[index] }, { "reason", "INVALID_STATE" } });
+                    continue;
+                }
+                if (!cha.IsClothes(index))
+                {
+                    skipped.Add(new Dictionary<string, string> { { "category", CategoryNames[index] }, { "reason", "CLOTHING_NOT_PRESENT" } });
+                    continue;
+                }
+                if (!cha.IsClothesStateType(index, code))
+                {
+                    skipped.Add(new Dictionary<string, string> { { "category", CategoryNames[index] }, { "reason", "UNSUPPORTED_CLOTHING_STATE" } });
+                    continue;
+                }
+
+                oci.SetClothesState(index, code);
+                applied[CategoryNames[index]] = StateNameByCode[code];
+            }
+
+            var after = SnapStates(oci.charFileStatus);
+
+            Send(JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "Clothing preset applied",
+                data = new
+                {
+                    objectId = cmd.objectId,
+                    preset = presetName,
+                    applied = applied,
+                    skipped = skipped,
+                    changedCategories = NewCategories(before, after),
+                    sceneRevision = StudioOperationCoordinator.SceneRevision
                 }
             }));
         }

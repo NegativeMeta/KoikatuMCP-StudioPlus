@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace KKStudioSocket.Models.Requests
 {
@@ -147,6 +148,27 @@ namespace KKStudioSocket.Models.Requests
         public bool? all;
         public bool? visible;
         public bool? includeAccessories;
+        public int? expectedSceneRevision;
+        public string? preset;
+        public Dictionary<string, string>? states;
+    }
+
+    [Serializable]
+    public class PoseCommand : BaseCommand
+    {
+        public required string command;
+        public int objectId;
+        public string? bone;
+        public float[]? rot;
+        public string? mode;
+        public string? scope;
+        public string? group;
+        public string? name;
+        public string? fileName;
+        public bool disableFk = true;
+        public string? search;
+        public int offset;
+        public int limit = 50;
         public int? expectedSceneRevision;
     }
 }

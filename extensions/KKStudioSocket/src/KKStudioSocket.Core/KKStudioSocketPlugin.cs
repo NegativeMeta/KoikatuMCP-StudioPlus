@@ -45,6 +45,29 @@ namespace KKStudioSocket
             Instance = this;
             Logger = base.Logger;
             Logger.LogInfo($"Awaking {Name} v{Version}");
+
+            try
+            {
+                KKAPI.Studio.SaveLoad.StudioSaveLoadApi.SceneLoad += OnExternalSceneLoad;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"Could not subscribe to KKAPI SceneLoad: {ex.Message}");
+            }
+        }
+
+        private void OnExternalSceneLoad(object sender, KKAPI.Studio.SaveLoad.SceneLoadEventArgs args)
+        {
+            try
+            {
+                if (StudioOperationCoordinator.IsBusy) return;
+                var revision = StudioOperationCoordinator.BumpSceneRevision();
+                Logger.LogInfo($"Studio scene changed outside MCP ({(args != null ? args.Operation.ToString() : "unknown")}); sceneRevision -> {revision}");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"OnExternalSceneLoad failed: {ex.Message}");
+            }
         }
 
         private void Update()
@@ -312,6 +335,18 @@ namespace KKStudioSocket
                             {
                                 var clothingHandler = new ClothingCommandHandler(Send);
                                 clothingHandler.Handle(clothingCmd);
+                            });
+                        }
+                        break;
+
+                    case "pose":
+                        var poseCmd = JsonConvert.DeserializeObject<PoseCommand>(e.Data);
+                        if (poseCmd != null)
+                        {
+                            EnqueueAction(() =>
+                            {
+                                var poseHandler = new PoseCommandHandler(Send);
+                                poseHandler.Handle(poseCmd);
                             });
                         }
                         break;

@@ -75,6 +75,23 @@ public static class KoikatuClothingTools
             expectedSceneRevision = expectedSceneRevision
         }, 10000);
 
+    [McpServerTool, Description("Apply a clothing preset to a character in one call: preset 'dressed' | 'nude' | 'underwear' | 'topless' | 'bottomless' | 'half', or a custom states map {category: state} (e.g. {\"top\":\"off\",\"panties\":\"half\"}). Unsupported or missing categories are skipped and reported. Returns applied {category: state}, skipped [{category, reason}] and changedCategories.")]
+    public static Task<string> SetClothingPreset(
+        WebSocketService webSocketService,
+        int objectId,
+        [Description("Preset name: dressed, nude, underwear, topless, bottomless, half")] string? preset = null,
+        [Description("Custom map {category: state} (overrides preset)")] Dictionary<string, string>? states = null,
+        [Description("Optional: refuse to change if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
+        Send(webSocketService, new ClothingCommand
+        {
+            type = "clothing",
+            command = "preset",
+            objectId = objectId,
+            preset = preset,
+            states = states,
+            expectedSceneRevision = expectedSceneRevision
+        }, 15000);
+
     private static async Task<string> Send(WebSocketService service, ClothingCommand request, int timeoutMs)
     {
         try

@@ -1,189 +1,76 @@
 using System;
-using System.Linq;
-using UnityEngine;
-using WebSocketSharp;
-using Studio;
+using Newtonsoft.Json;
 using KKStudioSocket.Models.Requests;
 using KKStudioSocket.Models.Responses;
+using KKStudioSocket.Services;
+using UnityEngine;
+using static KKStudioSocket.Services.CameraStateService;
+using static KKStudioSocket.Services.TransformResolver;
 
 namespace KKStudioSocket.Commands
 {
     public class CameraCommandHandler : BaseCommandHandler
     {
-        public CameraCommandHandler(System.Action<string> sendCallback) : base(sendCallback) { }
-        
+        public CameraCommandHandler(Action<string> sendCallback) : base(sendCallback) { }
+
         public void Handle(CameraCommand cmd)
         {
-            ApplyCamera(cmd);
-        }
-
-        private void ApplyCamera(CameraCommand cmd)
-        {
             try
             {
-                switch (cmd.command?.ToLower())
+                var command = cmd.command?.ToLowerInvariant();
+                switch (command)
                 {
+                    case "get_state":
+                        SendResult(State());
+                        break;
+                    case "set_orbit":
+                        SendResult(Orbit(Vector(cmd.target, "target"), Quaternion.Euler(Vector(cmd.rot, "rotation")),
+                            cmd.distance ?? 0, cmd.fov));
+                        break;
+                    case "set_world":
+                        SendResult(World(cmd));
+                        break;
+                    case "object_get":
+                    case "object_set":
+                        SendResult(ObjectView(cmd, command == "object_set"));
+                        break;
+                    case "frame_character":
+                        SendResult(CameraFramingService.Frame(cmd));
+                        break;
+                    case "over_shoulder":
+                        SendResult(CameraFramingService.OverShoulder(cmd));
+                        break;
                     case "setview":
-                        HandleSetView(cmd);
+                        // Preserve the legacy base-relative pivot, rotation and orbital offset.
+                        var ctrl = Controller;
+                        var pivot = cmd.pos == null ? ctrl.targetPos : Vector(cmd.pos, "position");
+                        var angles = cmd.rot == null ? ctrl.cameraAngle : Vector(cmd.rot, "rotation");
+                        if (cmd.fov.HasValue) ctrl.fieldOfView = Fov(cmd.fov);
+                        if (cmd.pos != null) ctrl.targetPos = pivot;
+                        if (cmd.rot != null) ctrl.cameraAngle = angles;
+                        Success("Camera view updated successfully");
                         break;
                     case "switch":
-                        HandleSwitchCamera(cmd);
+                        Select(CameraObject(cmd.cameraId));
+                        Success("Switched to camera " + cmd.cameraId);
                         break;
                     case "getview":
-                        HandleGetView(cmd);
+                        Send(JsonConvert.SerializeObject(State(true)));
                         break;
                     case "free":
-                        HandleFreeCamera(cmd);
+                        Select(null);
+                        Success("Switched to free camera mode");
                         break;
                     default:
-                        KKStudioSocketPlugin.Logger.LogWarning($"Unsupported camera command: {cmd.command}");
-                        SendErrorResponse($"Unsupported camera command: {cmd.command}");
-                        break;
+                        throw new CommandException("INVALID_COMMAND", "Unsupported camera command: " + cmd.command);
                 }
             }
-            catch (Exception ex)
-            {
-                KKStudioSocketPlugin.Logger.LogError($"Camera command error: {ex.Message}");
-                SendErrorResponse($"Camera command error: {ex.Message}");
-            }
+            catch (Exception ex) { SendFailure(ex); }
         }
 
-        private void HandleSetView(CameraCommand cmd)
+        private void Success(string message)
         {
-            try
-            {
-                var studio = Studio.Studio.Instance;
-                var cameraCtrl = studio.cameraCtrl;
-
-                // Set camera position
-                if (cmd.pos != null && cmd.pos.Length >= 3)
-                {
-                    cameraCtrl.targetPos = new Vector3(cmd.pos[0], cmd.pos[1], cmd.pos[2]);
-                }
-
-                // Set camera rotation
-                if (cmd.rot != null && cmd.rot.Length >= 3)
-                {
-                    cameraCtrl.cameraAngle = new Vector3(cmd.rot[0], cmd.rot[1], cmd.rot[2]);
-                }
-
-                // Set field of view
-                if (cmd.fov > 0)
-                {
-                    cameraCtrl.fieldOfView = cmd.fov;
-                }
-
-                KKStudioSocketPlugin.Logger.LogDebug($"Camera view updated: pos={cameraCtrl.targetPos}, rot={cameraCtrl.cameraAngle}, fov={cameraCtrl.fieldOfView}");
-                SendSuccessResponse($"Camera view updated successfully");
-            }
-            catch (Exception ex)
-            {
-                KKStudioSocketPlugin.Logger.LogError($"Set view error: {ex.Message}");
-                SendErrorResponse($"Set view error: {ex.Message}");
-            }
-        }
-
-        private void HandleSwitchCamera(CameraCommand cmd)
-        {
-            try
-            {
-                if (cmd.cameraId < 0)
-                {
-                    KKStudioSocketPlugin.Logger.LogWarning($"Invalid camera ID: {cmd.cameraId}");
-                    SendErrorResponse($"Invalid camera ID: {cmd.cameraId}");
-                    return;
-                }
-
-                // Find camera object
-                var oci = Studio.Studio.Instance.dicInfo.Values
-                    .FirstOrDefault(info => info is Studio.OCICamera && info.objectInfo.dicKey == cmd.cameraId) as Studio.OCICamera;
-
-                if (oci == null)
-                {
-                    KKStudioSocketPlugin.Logger.LogWarning($"Camera object with ID {cmd.cameraId} not found");
-                    SendErrorResponse($"Camera object with ID {cmd.cameraId} not found");
-                    return;
-                }
-
-                // Switch to this camera (this updates UI automatically)
-                Studio.Studio.Instance.ChangeCamera(oci);
-
-                KKStudioSocketPlugin.Logger.LogDebug($"Switched to camera {cmd.cameraId}");
-                SendSuccessResponse($"Switched to camera {cmd.cameraId}");
-            }
-            catch (Exception ex)
-            {
-                KKStudioSocketPlugin.Logger.LogError($"Switch camera error: {ex.Message}");
-                SendErrorResponse($"Switch camera error: {ex.Message}");
-            }
-        }
-
-        private void HandleGetView(CameraCommand cmd)
-        {
-            try
-            {
-                var studio = Studio.Studio.Instance;
-                var cameraCtrl = studio.cameraCtrl;
-
-                // Check if any camera object is currently active
-                var activeCamera = studio.dicInfo.Values
-                    .OfType<Studio.OCICamera>()
-                    .FirstOrDefault(cam => cam.cameraInfo.active);
-
-                var response = new CameraViewResponse
-                {
-                    message = "Current camera view retrieved",
-                    pos = new float[] { cameraCtrl.targetPos.x, cameraCtrl.targetPos.y, cameraCtrl.targetPos.z },
-                    rot = new float[] { cameraCtrl.cameraAngle.x, cameraCtrl.cameraAngle.y, cameraCtrl.cameraAngle.z },
-                    fov = cameraCtrl.fieldOfView,
-                    mode = activeCamera != null ? "object" : "free",
-                    activeCameraId = activeCamera?.objectInfo.dicKey
-                };
-
-                Send(Newtonsoft.Json.JsonConvert.SerializeObject(response));
-                
-                string modeInfo = activeCamera != null 
-                    ? $"Camera Object Mode (ID: {activeCamera.objectInfo.dicKey})" 
-                    : "Free Camera Mode";
-                KKStudioSocketPlugin.Logger.LogDebug($"Camera view retrieved: {modeInfo}, pos={cameraCtrl.targetPos}, rot={cameraCtrl.cameraAngle}, fov={cameraCtrl.fieldOfView}");
-            }
-            catch (Exception ex)
-            {
-                KKStudioSocketPlugin.Logger.LogError($"Get view error: {ex.Message}");
-                SendErrorResponse($"Get view error: {ex.Message}");
-            }
-        }
-
-        private void HandleFreeCamera(CameraCommand cmd)
-        {
-            try
-            {
-                var studio = Studio.Studio.Instance;
-
-                // Use Studio's method to properly switch to free camera (null camera)
-                // This will handle all UI updates automatically
-                studio.ChangeCamera(null);
-
-                KKStudioSocketPlugin.Logger.LogDebug("Switched to free camera mode");
-                SendSuccessResponse("Switched to free camera mode");
-            }
-            catch (Exception ex)
-            {
-                KKStudioSocketPlugin.Logger.LogError($"Free camera error: {ex.Message}");
-                SendErrorResponse($"Free camera error: {ex.Message}");
-            }
-        }
-        
-        private void SendSuccessResponse(string message)
-        {
-            var response = new SuccessResponse { message = message };
-            Send(Newtonsoft.Json.JsonConvert.SerializeObject(response));
-        }
-        
-        private void SendErrorResponse(string message)
-        {
-            var response = new ErrorResponse(message);
-            Send(Newtonsoft.Json.JsonConvert.SerializeObject(response));
+            Send(JsonConvert.SerializeObject(new SuccessResponse { message = message }));
         }
     }
 }

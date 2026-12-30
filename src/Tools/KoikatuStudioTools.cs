@@ -297,20 +297,22 @@ public static class KoikatuStudioTools
             }
             else
             {
-                return $"❌ Failed to add camera: {response?.message ?? "Unknown error"}";
+                throw new StudioCommandException("INVALID_RESPONSE", response?.message ?? "Unexpected Studio response.");
             }
         }
         catch (Exception ex)
         {
-            return $"❌ Failed to add camera: {ex.Message}";
+            return WebSocketService.ErrorJson(ex);
         }
     }
 
-    [McpServerTool, Description("Update the color or material properties of an object")]
+    [McpServerTool, Description("Update an item color slot or overall opacity, or both.")]
     public static async Task<string> UpdateColor(
         WebSocketService webSocketService,
         [Description("Object ID to update")] int objectId,
-        [Description("Color values [R, G, B, A] (0.0-1.0) (optional)")] float[]? color = null)
+        [Description("RGB or RGBA components in [0, 1]")] float[]? color = null,
+        [Description("Item color slot (0-7, default 0)")] int? colorIndex = null,
+        [Description("Overall item opacity in [0, 1]")] float? alpha = null)
     {
         try
         {
@@ -319,7 +321,9 @@ public static class KoikatuStudioTools
                 type = "update",
                 command = "color",
                 id = objectId,
-                color = color
+                color = color,
+                colorIndex = colorIndex,
+                alpha = alpha
             };
 
             var response = await webSocketService.SendRequestAsync<UpdateCommand, SuccessResponse>(request);
@@ -330,12 +334,12 @@ public static class KoikatuStudioTools
             }
             else
             {
-                return $"❌ Failed to update color: {response?.message ?? "Unknown error"}";
+                throw new StudioCommandException("INVALID_RESPONSE", response?.message ?? "Unexpected Studio response.");
             }
         }
         catch (Exception ex)
         {
-            return $"❌ Failed to update color: {ex.Message}";
+            return WebSocketService.ErrorJson(ex);
         }
     }
 
@@ -376,10 +380,11 @@ public static class KoikatuStudioTools
     public static async Task<string> UpdateLight(
         WebSocketService webSocketService,
         [Description("Light object ID to update")] int objectId,
-        [Description("Light intensity (optional)")] float? intensity = null,
-        [Description("Light range (optional)")] float? range = null,
-        [Description("Spot light angle in degrees (optional)")] float? spotAngle = null,
-        [Description("Enable/disable light (optional)")] bool? enable = null)
+        [Description("Light intensity (clamped to 0.1-2)")] float? intensity = null,
+        [Description("Light range (0.1-100 for point lights, 0.5-100 for spot lights)")] float? range = null,
+        [Description("Spot light angle in degrees (1-179)")] float? spotAngle = null,
+        [Description("Enable/disable light (optional)")] bool? enable = null,
+        [Description("Light RGB or RGBA components in [0, 1]")] float[]? color = null)
     {
         try
         {
@@ -391,7 +396,8 @@ public static class KoikatuStudioTools
                 intensity = intensity,
                 range = range,
                 spotAngle = spotAngle,
-                enable = enable
+                enable = enable,
+                color = color
             };
 
             var response = await webSocketService.SendRequestAsync<UpdateCommand, SuccessResponse>(request);
@@ -402,12 +408,12 @@ public static class KoikatuStudioTools
             }
             else
             {
-                return $"❌ Failed to update light: {response?.message ?? "Unknown error"}";
+                throw new StudioCommandException("INVALID_RESPONSE", response?.message ?? "Unexpected Studio response.");
             }
         }
         catch (Exception ex)
         {
-            return $"❌ Failed to update light: {ex.Message}";
+            return WebSocketService.ErrorJson(ex);
         }
     }
 

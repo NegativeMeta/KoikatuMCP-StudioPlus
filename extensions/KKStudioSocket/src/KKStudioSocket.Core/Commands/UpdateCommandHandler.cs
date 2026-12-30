@@ -21,7 +21,20 @@ namespace KKStudioSocket.Commands
         {
             try
             {
-                switch (cmd.command?.ToLower())
+                var command = cmd.command?.ToLowerInvariant();
+                if ((command == "color" || command == "light") && cmd.color != null &&
+                    (cmd.color.Length < 3 || cmd.color.Length > 4 || cmd.color.Any(v => !Services.TransformResolver.Finite(v) || v < 0 || v > 1)))
+                {
+                    SendFailure(new CommandException("INVALID_COLOR", "Supply three or four finite color components in [0, 1]."));
+                    return;
+                }
+                if (command == "color" && cmd.alpha.HasValue &&
+                    (!Services.TransformResolver.Finite(cmd.alpha.Value) || cmd.alpha < 0 || cmd.alpha > 1))
+                {
+                    SendFailure(new CommandException("INVALID_ALPHA", "Alpha must be finite and in [0, 1]."));
+                    return;
+                }
+                switch (command)
                 {
                     case "transform":
                         HandleTransformUpdate(cmd);
@@ -152,12 +165,6 @@ namespace KKStudioSocket.Commands
                 if (cmd.alpha.HasValue)
                 {
                     float alphaValue = cmd.alpha.Value;
-                    if (alphaValue > 1.0f)
-                    {
-                        KKStudioSocketPlugin.Logger.LogWarning($"Alpha value {alphaValue} clamped to 1.0");
-                        alphaValue = 1.0f;
-                    }
-
                     ociItem.SetAlpha(alphaValue);
                     updated = true;
 
@@ -440,8 +447,7 @@ namespace KKStudioSocket.Commands
         
         private void SendErrorResponse(string message)
         {
-            var response = new ErrorResponse(message);
-            Send(Newtonsoft.Json.JsonConvert.SerializeObject(response));
+            SendFailure(new CommandException("UPDATE_FAILED", message));
         }
     }
 }

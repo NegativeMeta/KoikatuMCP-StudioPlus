@@ -69,7 +69,45 @@ namespace KKStudioSocket.Models.Requests
         public float[]? pos;
         public float[]? rot;
         public float? fov;
-        public int? cameraId; // For switching to specific camera object
+        public int? cameraId;
+        public float[]? target;
+        public float[]? lookAt;
+        public float? distance;
+        public float? roll;
+        public int? characterId;
+        public string? framing;
+        public string? angle;
+        public float? margin;
+        public int? foregroundId;
+        public int? targetId;
+        public string? shoulder;
+        public float[]? offset;
+        public string? targetBone;
+    }
+
+    [Serializable]
+    public class TargetRef
+    {
+        public required int objectId { get; set; }
+        public string? bone { get; set; }
+        public float[]? offset { get; set; }
+    }
+
+    [Serializable]
+    public class SpatialCommand : BaseCommand
+    {
+        public required string command;
+        public int? objectId;
+        public string[]? include;
+        public int? characterId;
+        public string? bone;
+        public string? space;
+        public string[]? landmarks;
+        public bool? includeChildren;
+        public float[][]? positions;
+        public int? cameraId;
+        public TargetRef? from;
+        public TargetRef? to;
     }
 
     [Serializable]
@@ -115,6 +153,8 @@ namespace KKStudioSocket.Models.Requests
     [Serializable]
     public class ScreenshotCommand : BaseCommand
     {
+        public int? waitFrames;
+        public bool? hideUI;
         public int? width; // Screenshot width (default: 854)
         public int? height; // Screenshot height (default: 480)
         public bool? transparency; // Include alpha channel (default: false)

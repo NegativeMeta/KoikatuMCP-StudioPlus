@@ -23,7 +23,7 @@ namespace KKStudioSocket
     {
         public const string GUID = "KKStudioSocket";
         public const string Name = "KKStudioSocket";
-        public const string Version = "1.2.2";
+        public const string Version = "1.3.0";
 
         public static KKStudioSocketPlugin Instance { get; private set; }
 
@@ -165,13 +165,14 @@ namespace KKStudioSocket
                 var baseCommand = JsonConvert.DeserializeObject<BaseCommand>(e.Data);
                 if (baseCommand?.type == null)
                 {
-                    KKStudioSocketPlugin.Logger.LogWarning($"Command type not specified: {e.Data}");
+                    KKStudioSocketPlugin.Logger.LogWarning("Command type not specified.");
+                    Send(JsonConvert.SerializeObject(new { type = "error", code = "INVALID_REQUEST", message = "Command type is required." }));
                     return;
                 }
 
                 KKStudioSocketPlugin.Logger.LogDebug($"Processing command type: {baseCommand.type}");
 
-                var commandType = baseCommand.type.ToLower();
+                var commandType = baseCommand.type.ToLowerInvariant();
                 if (StudioOperationCoordinator.IsBusy && commandType != "ping" && commandType != "scene" && commandType != "clothing")
                 {
                     Send(JsonConvert.SerializeObject(new
@@ -303,8 +304,15 @@ namespace KKStudioSocket
                         }
                         break;
 
+                    case "spatial":
+                        var spatialCmd = JsonConvert.DeserializeObject<SpatialCommand>(e.Data);
+                        EnqueueAction(() => new SpatialCommandHandler(Send).Handle(spatialCmd));
+                        break;
+
+                    case "capture_frame":
                     case "screenshot":
                         var screenshotCmd = JsonConvert.DeserializeObject<ScreenshotCommand>(e.Data);
+                        screenshotCmd.type = commandType;
                         if (screenshotCmd != null)
                         {
                             EnqueueAction(() =>
@@ -377,11 +385,13 @@ namespace KKStudioSocket
 
                     default:
                         KKStudioSocketPlugin.Logger.LogWarning($"Unsupported command type: {baseCommand.type}");
+                        Send(JsonConvert.SerializeObject(new { type = "error", code = "INVALID_COMMAND", message = "Unsupported command type: " + baseCommand.type }));
                         break;
                 }
             }
             catch (Exception ex)
             {
+                Send(JsonConvert.SerializeObject(new { type = "error", code = "INVALID_REQUEST", message = ex.Message }));
                 KKStudioSocketPlugin.Logger.LogError($"WebSocket message processing error: {ex.Message}");
                 KKStudioSocketPlugin.Logger.LogDebug($"Received data: {e.Data}");
             }

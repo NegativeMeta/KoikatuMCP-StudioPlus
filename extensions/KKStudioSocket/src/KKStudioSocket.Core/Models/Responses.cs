@@ -263,6 +263,7 @@ namespace KKStudioSocket.Models.Responses
     {
         public float[] pos;
         public float[] rot;
+        public float[] worldPosition;
         public float fov;
         public string mode;
         public int? activeCameraId;

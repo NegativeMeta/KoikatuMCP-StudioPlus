@@ -19,6 +19,11 @@
     <Compile Include="$(MSBuildThisFileDirectory)Commands\HierarchyCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\DeleteCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\CameraCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\SpatialCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\TransformResolver.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\CameraStateService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\CameraFramingService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Integrations\CameraFovAdapter.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\MmddCommandHandler.cs" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Bridge\mmdd_mcp_bridge.py" LogicalName="KKStudioSocket.mmdd_mcp_bridge.py" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)Bridge\character_animation_mcp_bridge.py" LogicalName="KKStudioSocket.character_animation_mcp_bridge.py" />

@@ -126,10 +126,14 @@ namespace KKStudioSocket.Models.Requests
         public required string command;
         public string? fileName;
         public bool overwrite;
+        public bool confirmReplace;
+        public bool backupCurrent = true;
         public string? search;
         public int offset;
         public int limit = 50;
         public string? order;
+        public bool includeBackups;
+        public int? expectedSceneRevision;
     }
 
     [Serializable]
@@ -143,5 +147,6 @@ namespace KKStudioSocket.Models.Requests
         public bool? all;
         public bool? visible;
         public bool? includeAccessories;
+        public int? expectedSceneRevision;
     }
 }

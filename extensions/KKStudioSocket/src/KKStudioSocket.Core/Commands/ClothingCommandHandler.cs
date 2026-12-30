@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KKStudioSocket.Models.Requests;
+using KKStudioSocket.Services;
 using Newtonsoft.Json;
 
 namespace KKStudioSocket.Commands
@@ -38,7 +39,14 @@ namespace KKStudioSocket.Commands
         {
             try
             {
-                switch ((cmd.command ?? "").ToLower())
+                var command = (cmd.command ?? "").ToLower();
+                if (command != "get" && StudioOperationCoordinator.IsBusy)
+                {
+                    SendError("STUDIO_BUSY", "Studio is busy with " + StudioOperationCoordinator.StateName + ". Retry when it is idle.", new { sceneRevision = StudioOperationCoordinator.SceneRevision });
+                    return;
+                }
+
+                switch (command)
                 {
                     case "get":
                         GetClothing(cmd);
@@ -72,6 +80,9 @@ namespace KKStudioSocket.Commands
                 SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
                 return;
             }
+
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
 
             var cha = oci.charInfo;
             var status = oci.charFileStatus;
@@ -185,6 +196,9 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
             if (string.IsNullOrEmpty(cmd.category))
             {
                 SendError("INVALID_ARGUMENTS", "category is required.");
@@ -267,6 +281,9 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
             var stateName = (cmd.state ?? "").ToLower();
             if (stateName != "wear" && stateName != "off")
             {
@@ -332,6 +349,9 @@ namespace KKStudioSocket.Commands
                 SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
                 return;
             }
+
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
 
             if (cmd.visible == null)
             {
@@ -416,6 +436,32 @@ namespace KKStudioSocket.Commands
             if (studio == null || studio.dicInfo == null) return null;
             var oci = studio.dicInfo.Values.FirstOrDefault(info => info != null && info.objectInfo != null && info.objectInfo.dicKey == objectId);
             return oci as Studio.OCIChar;
+        }
+
+        private static bool IsCharacterReady(Studio.OCIChar oci)
+        {
+            if (oci == null) return false;
+            var cha = oci.charInfo;
+            if (cha == null) return false;
+            if (oci.charFileStatus == null) return false;
+            return cha.loadEnd;
+        }
+
+        private bool CheckStaleScene(ClothingCommand cmd)
+        {
+            if (cmd.expectedSceneRevision > 0 && cmd.expectedSceneRevision != StudioOperationCoordinator.SceneRevision)
+            {
+                SendError("STALE_SCENE_REFERENCE", "The scene has changed since your reference was captured. Refresh the object tree.", new { sceneRevision = StudioOperationCoordinator.SceneRevision });
+                return true;
+            }
+            return false;
+        }
+
+        private bool EnsureReady(Studio.OCIChar oci, int objectId)
+        {
+            if (IsCharacterReady(oci)) return true;
+            SendError("CHARACTER_NOT_READY", "Character " + objectId + " is still loading or not accessible yet. Retry shortly.", new { objectId = objectId });
+            return false;
         }
 
         private static bool TryResolveCategory(string category, Studio.OCIChar oci, out int index)

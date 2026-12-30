@@ -14,6 +14,7 @@ using System.Linq;
 using KKStudioSocket.Commands;
 using KKStudioSocket.Models.Requests;
 using KKStudioSocket.Models.Responses;
+using KKStudioSocket.Services;
 
 namespace KKStudioSocket
 {
@@ -23,6 +24,8 @@ namespace KKStudioSocket
         public const string GUID = "KKStudioSocket";
         public const string Name = "KKStudioSocket";
         public const string Version = "1.2.2";
+
+        public static KKStudioSocketPlugin Instance { get; private set; }
 
         private const int DefaultPort = 8765;
         private const string DefaultPath = "/ws";
@@ -39,6 +42,7 @@ namespace KKStudioSocket
 
         private void Awake()
         {
+            Instance = this;
             Logger = base.Logger;
             Logger.LogInfo($"Awaking {Name} v{Version}");
         }
@@ -62,10 +66,24 @@ namespace KKStudioSocket
                     }
                 }
 
-                lock (_actionQueue)
+                while (true)
                 {
-                    while (_actionQueue.Count > 0)
-                        _actionQueue.Dequeue().Invoke();
+                    Action action = null;
+                    lock (_actionQueue)
+                    {
+                        if (_actionQueue.Count > 0) action = _actionQueue.Dequeue();
+                    }
+
+                    if (action == null) break;
+
+                    try
+                    {
+                        action();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError($"Queued main-thread action failed: {ex}");
+                    }
                 }
             }
         }
@@ -89,6 +107,7 @@ namespace KKStudioSocket
 
         private void OnDestroy()
         {
+            Instance = null;
             if (KKAPI.KoikatuAPI.GetCurrentGameMode() == GameMode.Studio && this._studio != null)
             {
                 _webSocketServer?.Stop();
@@ -129,7 +148,19 @@ namespace KKStudioSocket
 
                 KKStudioSocketPlugin.Logger.LogDebug($"Processing command type: {baseCommand.type}");
 
-                switch (baseCommand.type.ToLower())
+                var commandType = baseCommand.type.ToLower();
+                if (StudioOperationCoordinator.IsBusy && commandType != "ping" && commandType != "scene" && commandType != "clothing")
+                {
+                    Send(JsonConvert.SerializeObject(new
+                    {
+                        type = "error",
+                        code = "STUDIO_BUSY",
+                        message = "Studio is busy with " + StudioOperationCoordinator.StateName + ". Retry when it is idle."
+                    }));
+                    return;
+                }
+
+                switch (commandType)
                 {
                     case "ping":
                         KKStudioSocketPlugin.Logger.LogDebug("Handling ping command");

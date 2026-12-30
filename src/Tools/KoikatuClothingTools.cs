@@ -27,14 +27,16 @@ public static class KoikatuClothingTools
         WebSocketService webSocketService,
         int objectId,
         [Description("Category: top, bottom, bra, panties, gloves, pantyhose, socks, shoes, shoes_inner, shoes_outer")] string category,
-        [Description("State: wear, half, half2, off")] string state) =>
+        [Description("State: wear, half, half2, off")] string state,
+        [Description("Optional: refuse to change if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
         Send(webSocketService, new ClothingCommand
         {
             type = "clothing",
             command = "set",
             objectId = objectId,
             category = category,
-            state = state
+            state = state,
+            expectedSceneRevision = expectedSceneRevision
         }, 10000);
 
     [McpServerTool, Description("Set all clothing categories on a character to wear or off. Optionally apply the same state to all accessories.")]
@@ -42,14 +44,16 @@ public static class KoikatuClothingTools
         WebSocketService webSocketService,
         int objectId,
         [Description("wear or off")] string state,
-        [Description("Also show/hide all accessories (default false)")] bool includeAccessories = false) =>
+        [Description("Also show/hide all accessories (default false)")] bool includeAccessories = false,
+        [Description("Optional: refuse to change if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
         Send(webSocketService, new ClothingCommand
         {
             type = "clothing",
             command = "set_all",
             objectId = objectId,
             state = state,
-            includeAccessories = includeAccessories
+            includeAccessories = includeAccessories,
+            expectedSceneRevision = expectedSceneRevision
         }, 15000);
 
     [McpServerTool, Description("Show or hide an accessory slot on a character (slot number), or all occupied accessory slots with all=true. slot and all are mutually exclusive.")]
@@ -58,7 +62,8 @@ public static class KoikatuClothingTools
         int objectId,
         [Description("Accessory slot index (0-based); omit when using all=true")] int? slot = null,
         [Description("Apply to every occupied accessory slot")] bool? all = null,
-        [Description("true to show, false to hide (default true)")] bool visible = true) =>
+        [Description("true to show, false to hide (default true)")] bool visible = true,
+        [Description("Optional: refuse to change if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
         Send(webSocketService, new ClothingCommand
         {
             type = "clothing",
@@ -66,7 +71,8 @@ public static class KoikatuClothingTools
             objectId = objectId,
             slot = slot,
             all = all,
-            visible = visible
+            visible = visible,
+            expectedSceneRevision = expectedSceneRevision
         }, 10000);
 
     private static async Task<string> Send(WebSocketService service, ClothingCommand request, int timeoutMs)

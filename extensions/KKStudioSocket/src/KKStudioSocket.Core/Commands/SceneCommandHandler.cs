@@ -1,20 +1,30 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using KKStudioSocket.Models.Requests;
+using KKStudioSocket.Services;
 using Newtonsoft.Json;
+using UnityEngine;
 
 namespace KKStudioSocket.Commands
 {
     public class SceneCommandHandler : BaseCommandHandler
     {
+        private static readonly byte[] SceneMarker = Encoding.UTF8.GetBytes("【KStudio】");
+
         private static readonly string[] ReservedNames =
         {
             "CON", "PRN", "AUX", "NUL",
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         };
+
+        private const string BackupPrefix = "mcp_recovery_";
+        private const string TempPrefix = ".mcp_tmp_";
+        private const int LoadTimeoutSeconds = 170;
 
         public SceneCommandHandler(Action<string> sendCallback) : base(sendCallback) { }
 
@@ -30,6 +40,12 @@ namespace KKStudioSocket.Commands
                     case "save":
                         SaveScene(cmd);
                         break;
+                    case "load":
+                        LoadScene(cmd);
+                        break;
+                    case "new":
+                        NewScene(cmd);
+                        break;
                     default:
                         SendError("INVALID_COMMAND", "Unsupported scene command: " + cmd.command);
                         break;
@@ -38,16 +54,24 @@ namespace KKStudioSocket.Commands
             catch (Exception ex)
             {
                 KKStudioSocketPlugin.Logger.LogError("Scene command error: " + ex);
+                StudioOperationCoordinator.End();
                 SendError("SCENE_OPERATION_FAILED", ex.Message);
             }
         }
 
+        #region list
+
         private void ListScenes(SceneCommand cmd)
         {
             var dir = GetSceneDirectory();
-            var files = new DirectoryInfo(dir).GetFiles("*.png");
+            IEnumerable<FileInfo> filtered = new DirectoryInfo(dir).GetFiles("*.png")
+                .Where(f => !f.Name.StartsWith(TempPrefix, StringComparison.OrdinalIgnoreCase));
 
-            IEnumerable<FileInfo> filtered = files;
+            if (!cmd.includeBackups)
+            {
+                filtered = filtered.Where(f => !f.Name.StartsWith(BackupPrefix, StringComparison.OrdinalIgnoreCase));
+            }
+
             if (!string.IsNullOrEmpty(cmd.search))
             {
                 var needle = cmd.search;
@@ -63,7 +87,7 @@ namespace KKStudioSocket.Commands
                     filtered = filtered.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase);
                     break;
                 default:
-                    filtered = filtered.OrderByDescending(f => f.LastWriteTimeUtc);
+                    filtered = filtered.OrderByDescending(f => f.LastWriteTimeUtc).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase);
                     break;
             }
 
@@ -89,10 +113,15 @@ namespace KKStudioSocket.Commands
                     offset = offset,
                     limit = limit,
                     hasMore = offset + page.Count < all.Count,
+                    includeBackups = cmd.includeBackups,
                     scenes = scenes
                 }
             }));
         }
+
+        #endregion
+
+        #region save
 
         private void SaveScene(SceneCommand cmd)
         {
@@ -103,10 +132,16 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
-            string name, fullPath, error;
-            if (!TryResolveScenePath(cmd.fileName, out name, out fullPath, out error))
+            string name, fullPath, errorCode, error;
+            if (!TryResolveScenePath(cmd.fileName, true, out name, out fullPath, out errorCode, out error))
             {
-                SendError("INVALID_FILE_NAME", error);
+                SendError(errorCode, error);
+                return;
+            }
+
+            if (cmd.expectedSceneRevision > 0 && cmd.expectedSceneRevision != StudioOperationCoordinator.SceneRevision)
+            {
+                SendStaleScene();
                 return;
             }
 
@@ -117,41 +152,33 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
+            if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Saving))
+            {
+                SendBusy();
+                return;
+            }
+
             var dir = GetSceneDirectory();
-            var tmp = Path.Combine(dir, ".mcp_tmp_" + Guid.NewGuid().ToString("N") + ".png");
+            var tmp = Path.Combine(dir, TempPrefix + Guid.NewGuid().ToString("N") + ".png");
             try
             {
-                if (studio.dicObjectCtrl != null)
-                {
-                    foreach (var pair in studio.dicObjectCtrl)
-                    {
-                        try
-                        {
-                            if (pair.Value != null) pair.Value.OnSavePreprocessing();
-                        }
-                        catch (Exception ex)
-                        {
-                            KKStudioSocketPlugin.Logger.LogWarning("OnSavePreprocessing failed for object " + pair.Key + ": " + ex.Message);
-                        }
-                    }
-                }
-
-                if (studio.cameraCtrl != null)
-                {
-                    studio.sceneInfo.cameraSaveData = studio.cameraCtrl.Export();
-                }
-
-                var ok = studio.sceneInfo.Save(tmp);
-                if (!ok || !File.Exists(tmp) || new FileInfo(tmp).Length == 0)
-                {
-                    throw new InvalidOperationException("SceneInfo.Save returned false or produced no file.");
-                }
+                SaveCurrentScene(studio, tmp);
             }
             catch (Exception ex)
             {
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                StudioOperationCoordinator.End();
                 KKStudioSocketPlugin.Logger.LogError("Scene save failed: " + ex);
                 SendError("SCENE_SAVE_FAILED", ex.Message);
+                return;
+            }
+
+            string validationCode, validationMessage;
+            if (!TryValidateSceneFile(tmp, out validationCode, out validationMessage))
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                StudioOperationCoordinator.End();
+                SendError("SCENE_SAVE_FAILED", "The scene written by Studio failed sanity checks: " + validationMessage);
                 return;
             }
 
@@ -168,7 +195,7 @@ namespace KKStudioSocket.Commands
             }
             catch (Exception ex)
             {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                StudioOperationCoordinator.End();
                 SendError("SCENE_SAVE_FAILED", "Could not publish the scene file: " + ex.Message);
                 return;
             }
@@ -176,6 +203,8 @@ namespace KKStudioSocket.Commands
             {
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
+
+            StudioOperationCoordinator.End();
 
             var fi = new FileInfo(fullPath);
             Send(JsonConvert.SerializeObject(new
@@ -188,9 +217,322 @@ namespace KKStudioSocket.Commands
                     sizeBytes = fi.Length,
                     modifiedUtc = fi.LastWriteTimeUtc.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                     overwritten = exists,
-                    objectCount = studio.dicObjectCtrl != null ? studio.dicObjectCtrl.Count : 0
+                    objectCount = studio.dicObjectCtrl != null ? studio.dicObjectCtrl.Count : 0,
+                    sceneRevision = StudioOperationCoordinator.SceneRevision
                 }
             }));
+        }
+
+        #endregion
+
+        #region load
+
+        private void LoadScene(SceneCommand cmd)
+        {
+            if (!cmd.confirmReplace)
+            {
+                SendError("CONFIRMATION_REQUIRED", "load_scene replaces the current Studio scene. Ask the user for confirmation and pass confirmReplace=true.");
+                return;
+            }
+
+            var studio = Studio.Studio.Instance;
+            if (studio == null || studio.sceneInfo == null)
+            {
+                SendError("STUDIO_NOT_AVAILABLE", "Studio is not available.");
+                return;
+            }
+
+            string name, fullPath, errorCode, error;
+            if (!TryResolveScenePath(cmd.fileName, false, out name, out fullPath, out errorCode, out error))
+            {
+                SendError(errorCode, error);
+                return;
+            }
+
+            if (cmd.expectedSceneRevision > 0 && cmd.expectedSceneRevision != StudioOperationCoordinator.SceneRevision)
+            {
+                SendStaleScene();
+                return;
+            }
+
+            string validationCode, validationMessage;
+            if (!TryValidateSceneFile(fullPath, out validationCode, out validationMessage))
+            {
+                SendError(validationCode, validationMessage, new { fileName = name });
+                return;
+            }
+
+            if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Loading))
+            {
+                SendBusy();
+                return;
+            }
+
+            string backupFile = null;
+            if (cmd.backupCurrent)
+            {
+                try
+                {
+                    var backupPath = CreateBackupPath();
+                    SaveCurrentScene(studio, backupPath);
+                    backupFile = Path.GetFileName(backupPath);
+                }
+                catch (Exception ex)
+                {
+                    StudioOperationCoordinator.End();
+                    KKStudioSocketPlugin.Logger.LogError("Recovery backup failed: " + ex);
+                    SendError("BACKUP_FAILED", "Could not write a recovery backup before loading the scene; the load was aborted: " + ex.Message);
+                    return;
+                }
+            }
+
+            var plugin = KKStudioSocketPlugin.Instance;
+            if (plugin == null)
+            {
+                StudioOperationCoordinator.End();
+                SendError("STUDIO_NOT_AVAILABLE", "Plugin instance is not available.");
+                return;
+            }
+
+            KKStudioSocketPlugin.Logger.LogInfo("Loading scene '" + name + "' (backup=" + (backupFile ?? "none") + ")");
+            plugin.StartCoroutine(LoadSceneRoutine(studio, fullPath, name, backupFile, new Action<string>(Send)));
+        }
+
+        private IEnumerator LoadSceneRoutine(Studio.Studio studio, string fullPath, string fileName, string backupFile, Action<string> send)
+        {
+            var start = Time.realtimeSinceStartup;
+            Exception error = null;
+            IEnumerator inner = null;
+            try
+            {
+                inner = studio.LoadSceneCoroutine(fullPath);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            if (error == null)
+            {
+                if (inner == null)
+                {
+                    error = new InvalidOperationException("LoadSceneCoroutine returned null.");
+                }
+                else
+                {
+                    while (true)
+                    {
+                        bool hasNext = false;
+                        try
+                        {
+                            hasNext = inner.MoveNext();
+                        }
+                        catch (Exception ex)
+                        {
+                            error = ex;
+                            break;
+                        }
+
+                        if (!hasNext) break;
+
+                        if (Time.realtimeSinceStartup - start > LoadTimeoutSeconds)
+                        {
+                            error = new TimeoutException("Scene load exceeded " + LoadTimeoutSeconds + " seconds.");
+                            break;
+                        }
+
+                        yield return inner.Current;
+                    }
+                }
+            }
+
+            // let Studio finish creating objects before reporting
+            yield return null;
+            yield return null;
+
+            var elapsedMs = (int)((Time.realtimeSinceStartup - start) * 1000f);
+
+            if (error != null)
+            {
+                KKStudioSocketPlugin.Logger.LogError("Scene load failed: " + error);
+                StudioOperationCoordinator.End();
+                var errorData = new Dictionary<string, object>();
+                errorData["fileName"] = fileName;
+                if (backupFile != null) errorData["backupFile"] = backupFile;
+                errorData["elapsedMs"] = elapsedMs;
+                errorData["sceneRevision"] = StudioOperationCoordinator.SceneRevision;
+                SafeSend(send, ErrorJson("LOAD_FAILED", "Scene load failed: " + error.Message, errorData));
+                yield break;
+            }
+
+            var revision = StudioOperationCoordinator.BumpSceneRevision();
+            var objectCount = studio.dicObjectCtrl != null ? studio.dicObjectCtrl.Count : 0;
+            var characterCount = CountCharacters(studio);
+            var warnings = new List<string>();
+            if (studio.sceneInfo == null) warnings.Add("sceneInfo is null after loading.");
+            if (objectCount == 0) warnings.Add("The scene was loaded but no objects were created. Check the Studio log for errors or missing mods.");
+
+            StudioOperationCoordinator.End();
+
+            SafeSend(send, JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "Scene loaded",
+                data = new
+                {
+                    fileName = fileName,
+                    backupFile = backupFile,
+                    objectCount = objectCount,
+                    characterCount = characterCount,
+                    sceneRevision = revision,
+                    refreshTree = true,
+                    elapsedMs = elapsedMs,
+                    warnings = warnings
+                }
+            }));
+        }
+
+        #endregion
+
+        #region new
+
+        private void NewScene(SceneCommand cmd)
+        {
+            if (!cmd.confirmReplace)
+            {
+                SendError("CONFIRMATION_REQUIRED", "new_scene discards the current Studio scene. Ask the user for confirmation and pass confirmReplace=true.");
+                return;
+            }
+
+            var studio = Studio.Studio.Instance;
+            if (studio == null)
+            {
+                SendError("STUDIO_NOT_AVAILABLE", "Studio is not available.");
+                return;
+            }
+
+            if (cmd.expectedSceneRevision > 0 && cmd.expectedSceneRevision != StudioOperationCoordinator.SceneRevision)
+            {
+                SendStaleScene();
+                return;
+            }
+
+            if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Clearing))
+            {
+                SendBusy();
+                return;
+            }
+
+            string backupFile = null;
+            if (cmd.backupCurrent)
+            {
+                try
+                {
+                    var backupPath = CreateBackupPath();
+                    SaveCurrentScene(studio, backupPath);
+                    backupFile = Path.GetFileName(backupPath);
+                }
+                catch (Exception ex)
+                {
+                    StudioOperationCoordinator.End();
+                    KKStudioSocketPlugin.Logger.LogError("Recovery backup failed: " + ex);
+                    SendError("BACKUP_FAILED", "Could not write a recovery backup before clearing the scene; the operation was aborted: " + ex.Message);
+                    return;
+                }
+            }
+
+            try
+            {
+                studio.InitScene(false);
+            }
+            catch (Exception ex)
+            {
+                StudioOperationCoordinator.End();
+                KKStudioSocketPlugin.Logger.LogError("InitScene failed: " + ex);
+                SendError("SCENE_CLEAR_FAILED", ex.Message, new Dictionary<string, object> { { "backupFile", backupFile } });
+                return;
+            }
+
+            var revision = StudioOperationCoordinator.BumpSceneRevision();
+            var objectCount = studio.dicObjectCtrl != null ? studio.dicObjectCtrl.Count : 0;
+            StudioOperationCoordinator.End();
+
+            Send(JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "New scene initialized",
+                data = new
+                {
+                    backupFile = backupFile,
+                    objectCount = objectCount,
+                    characterCount = CountCharacters(studio),
+                    sceneRevision = revision,
+                    refreshTree = true
+                }
+            }));
+        }
+
+        #endregion
+
+        #region helpers
+
+        private void SendStaleScene()
+        {
+            SendError("STALE_SCENE_REFERENCE", "The scene has changed since your reference was captured. Refresh the object tree.", new { sceneRevision = StudioOperationCoordinator.SceneRevision });
+        }
+
+        private void SendBusy()
+        {
+            SendError("STUDIO_BUSY", "Studio is busy with " + StudioOperationCoordinator.StateName + ". Retry when it is idle.", new { sceneRevision = StudioOperationCoordinator.SceneRevision });
+        }
+
+        private static void SaveCurrentScene(Studio.Studio studio, string targetPath)
+        {
+            if (studio.dicObjectCtrl != null)
+            {
+                foreach (var pair in studio.dicObjectCtrl)
+                {
+                    try
+                    {
+                        if (pair.Value != null) pair.Value.OnSavePreprocessing();
+                    }
+                    catch (Exception ex)
+                    {
+                        KKStudioSocketPlugin.Logger.LogWarning("OnSavePreprocessing failed for object " + pair.Key + ": " + ex.Message);
+                    }
+                }
+            }
+
+            if (studio.cameraCtrl != null)
+            {
+                studio.sceneInfo.cameraSaveData = studio.cameraCtrl.Export();
+            }
+
+            var ok = studio.sceneInfo.Save(targetPath);
+            if (!ok || !File.Exists(targetPath) || new FileInfo(targetPath).Length == 0)
+            {
+                throw new InvalidOperationException("SceneInfo.Save returned false or produced no file.");
+            }
+        }
+
+        private static string CreateBackupPath()
+        {
+            var dir = GetSceneDirectory();
+            var baseName = BackupPrefix + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
+            var candidate = Path.Combine(dir, baseName + ".png");
+            var i = 1;
+            while (File.Exists(candidate))
+            {
+                candidate = Path.Combine(dir, baseName + "_" + i.ToString() + ".png");
+                i++;
+            }
+            return candidate;
+        }
+
+        private static int CountCharacters(Studio.Studio studio)
+        {
+            if (studio.dicInfo == null) return 0;
+            return studio.dicInfo.Values.Count(info => info is Studio.OCIChar);
         }
 
         private static string GetSceneDirectory()
@@ -200,24 +542,39 @@ namespace KKStudioSocket.Commands
             return Path.GetFullPath(dir);
         }
 
-        private static bool TryResolveScenePath(string requested, out string normalizedName, out string fullPath, out string error)
+        private static bool TryResolveScenePath(string requested, bool forSave, out string normalizedName, out string fullPath, out string errorCode, out string error)
         {
             normalizedName = null;
             fullPath = null;
+            errorCode = null;
             error = null;
 
-            var name = (requested == null || requested.Trim().Length == 0)
-                ? "mcp_" + DateTime.Now.ToString("yyyy_MMdd_HHmm_ss_fff") + ".png"
-                : requested.Trim();
+            string name;
+            if (requested == null || requested.Trim().Length == 0)
+            {
+                if (!forSave)
+                {
+                    errorCode = "INVALID_FILE_NAME";
+                    error = "fileName is required.";
+                    return false;
+                }
+                name = "mcp_" + DateTime.Now.ToString("yyyy_MMdd_HHmm_ss_fff") + ".png";
+            }
+            else
+            {
+                name = requested.Trim();
+            }
 
             if (name.Length > 120)
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "File name is too long (max 120 characters).";
                 return false;
             }
 
             if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 || name.IndexOf(':') >= 0)
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "File name must be a simple name without path separators or ':'.";
                 return false;
             }
@@ -226,6 +583,7 @@ namespace KKStudioSocket.Commands
             {
                 if (char.IsControl(ch) || "<>\"|?*".IndexOf(ch) >= 0)
                 {
+                    errorCode = "INVALID_FILE_NAME";
                     error = "File name contains invalid characters.";
                     return false;
                 }
@@ -233,12 +591,14 @@ namespace KKStudioSocket.Commands
 
             if (name.EndsWith(".") || name.EndsWith(" "))
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "File name must not end with a dot or space.";
                 return false;
             }
 
             if (name == "." || name == ".." || name.StartsWith("."))
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "Hidden or relative names are not allowed.";
                 return false;
             }
@@ -250,19 +610,22 @@ namespace KKStudioSocket.Commands
             }
             else if (!string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase))
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "Only .png scene files are supported.";
                 return false;
             }
 
             var stem = Path.GetFileNameWithoutExtension(name);
-            if (string.IsNullOrEmpty(stem) || stem.Length == 0)
+            if (stem.Length == 0)
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "File name is empty.";
                 return false;
             }
 
             if (ReservedNames.Any(r => string.Equals(r, stem, StringComparison.OrdinalIgnoreCase)))
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "File name is a reserved Windows device name.";
                 return false;
             }
@@ -272,6 +635,7 @@ namespace KKStudioSocket.Commands
             var parent = Path.GetDirectoryName(candidate);
             if (parent == null || !string.Equals(parent.TrimEnd('\\', '/'), dir.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase))
             {
+                errorCode = "INVALID_FILE_NAME";
                 error = "Resolved path escapes the studio/scene directory.";
                 return false;
             }
@@ -283,20 +647,216 @@ namespace KKStudioSocket.Commands
                     var attrs = File.GetAttributes(candidate);
                     if ((attrs & FileAttributes.ReparsePoint) != 0)
                     {
+                        errorCode = "INVALID_SCENE_FILE";
                         error = "Destination is a reparse point and is not allowed.";
                         return false;
                     }
                 }
                 catch (Exception ex)
                 {
-                    error = "Could not inspect destination file: " + ex.Message;
+                    errorCode = "INVALID_SCENE_FILE";
+                    error = "Could not inspect the scene file: " + ex.Message;
                     return false;
                 }
+            }
+            else if (!forSave)
+            {
+                errorCode = "FILE_NOT_FOUND";
+                error = "Scene '" + name + "' was not found in studio/scene.";
+                return false;
             }
 
             normalizedName = name;
             fullPath = candidate;
             return true;
+        }
+
+        /// <summary>
+        /// Structural validation before loading: PNG signature, complete chunk chain up to IEND,
+        /// appended Studio payload containing the 【KStudio】 marker.
+        /// </summary>
+        private static bool TryValidateSceneFile(string path, out string code, out string message)
+        {
+            code = null;
+            message = null;
+            try
+            {
+                var fi = new FileInfo(path);
+                if (!fi.Exists)
+                {
+                    code = "FILE_NOT_FOUND";
+                    message = "Scene file does not exist.";
+                    return false;
+                }
+                if ((fi.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    code = "INVALID_SCENE_FILE";
+                    message = "Reparse points are not allowed.";
+                    return false;
+                }
+                if (fi.Length < 64)
+                {
+                    code = "INVALID_SCENE_FILE";
+                    message = "Scene file is too small to be a valid Studio scene.";
+                    return false;
+                }
+
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    var header = new byte[8];
+                    if (!ReadExact(fs, header, 8) || header[0] != 0x89 || header[1] != 0x50 || header[2] != 0x4E || header[3] != 0x47 ||
+                        header[4] != 0x0D || header[5] != 0x0A || header[6] != 0x1A || header[7] != 0x0A)
+                    {
+                        code = "INVALID_SCENE_FILE";
+                        message = "File is not a PNG.";
+                        return false;
+                    }
+
+                    bool sawIEND = false, sawIDAT = false;
+                    while (true)
+                    {
+                        var lenBuf = new byte[4];
+                        if (!ReadExact(fs, lenBuf, 4)) break;
+                        long length = ((long)lenBuf[0] << 24) | ((long)lenBuf[1] << 16) | ((long)lenBuf[2] << 8) | lenBuf[3];
+                        var typeBuf = new byte[4];
+                        if (!ReadExact(fs, typeBuf, 4))
+                        {
+                            code = "INVALID_SCENE_FILE";
+                            message = "PNG is truncated (missing chunk type).";
+                            return false;
+                        }
+                        var type = Encoding.ASCII.GetString(typeBuf);
+                        if (length < 0 || fs.Position + length + 4 > fs.Length)
+                        {
+                            code = "INVALID_SCENE_FILE";
+                            message = "PNG is truncated inside chunk '" + type + "'.";
+                            return false;
+                        }
+                        if (type == "IDAT") sawIDAT = true;
+                        fs.Seek(length + 4, SeekOrigin.Current);
+                        if (type == "IEND")
+                        {
+                            sawIEND = true;
+                            break;
+                        }
+                    }
+
+                    if (!sawIEND || !sawIDAT)
+                    {
+                        code = "INVALID_SCENE_FILE";
+                        message = "PNG has no complete image data (truncated file?).";
+                        return false;
+                    }
+
+                    var payloadStart = fs.Position;
+                    if (fs.Length - payloadStart <= 8)
+                    {
+                        code = "NOT_A_SCENE";
+                        message = "PNG has no Studio scene data appended (it is a plain image, not a scene).";
+                        return false;
+                    }
+
+                    const int bufSize = 1 << 20;
+                    var buf = new byte[bufSize + SceneMarker.Length - 1];
+                    var carry = 0;
+                    var found = false;
+                    fs.Position = payloadStart;
+                    while (true)
+                    {
+                        var read = fs.Read(buf, carry, bufSize);
+                        if (read <= 0) break;
+                        var total = carry + read;
+                        if (IndexOfBytes(buf, total, SceneMarker) >= 0)
+                        {
+                            found = true;
+                            break;
+                        }
+                        carry = Math.Min(SceneMarker.Length - 1, total);
+                        if (carry > 0) Buffer.BlockCopy(buf, total - carry, buf, 0, carry);
+                    }
+
+                    if (!found)
+                    {
+                        code = "NOT_A_SCENE";
+                        message = "PNG does not contain Studio scene data (missing 【KStudio】 marker).";
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            catch (IOException ex)
+            {
+                code = "INVALID_SCENE_FILE";
+                message = "Could not read the scene file (is Studio using it?): " + ex.Message;
+                return false;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                code = "INVALID_SCENE_FILE";
+                message = "No permission to read the scene file: " + ex.Message;
+                return false;
+            }
+            catch (Exception ex)
+            {
+                code = "INVALID_SCENE_FILE";
+                message = "Could not validate the scene file: " + ex.Message;
+                return false;
+            }
+        }
+
+        private static bool ReadExact(Stream s, byte[] buf, int count)
+        {
+            var off = 0;
+            while (off < count)
+            {
+                var r = s.Read(buf, off, count - off);
+                if (r <= 0) return false;
+                off += r;
+            }
+            return true;
+        }
+
+        private static int IndexOfBytes(byte[] haystack, int count, byte[] needle)
+        {
+            var limit = count - needle.Length;
+            for (var i = 0; i <= limit; i++)
+            {
+                if (haystack[i] != needle[0]) continue;
+                var ok = true;
+                for (var j = 1; j < needle.Length; j++)
+                {
+                    if (haystack[i + j] != needle[j])
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok) return i;
+            }
+            return -1;
+        }
+
+        private static string ErrorJson(string code, string message, Dictionary<string, object> data)
+        {
+            var payload = new Dictionary<string, object>();
+            payload["type"] = "error";
+            payload["code"] = code;
+            payload["message"] = message;
+            if (data != null) payload["data"] = data;
+            return JsonConvert.SerializeObject(payload);
+        }
+
+        private static void SafeSend(Action<string> send, string json)
+        {
+            try
+            {
+                if (send != null) send(json);
+            }
+            catch (Exception ex)
+            {
+                KKStudioSocketPlugin.Logger.LogWarning("Failed to send response: " + ex.Message);
+            }
         }
 
         private void SendError(string code, string message)
@@ -313,5 +873,7 @@ namespace KKStudioSocket.Commands
             if (data != null) payload["data"] = data;
             Send(JsonConvert.SerializeObject(payload));
         }
+
+        #endregion
     }
 }

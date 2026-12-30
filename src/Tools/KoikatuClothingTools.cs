@@ -122,6 +122,57 @@ public static class KoikatuClothingTools
             expectedSceneRevision = expectedSceneRevision
         }, 20000);
 
+    [McpServerTool, Description("List the character's accessory slots in detail (20 vanilla slots plus extended slots added by MoreAccessories when the card uses them). Per slot: present, visible, extended, type/id, item name, parentKey, defaultParentKey, noShake, partsOfHead, hideCategory, stored transform (move/rotation/scale in the game's maker units for correct-set 0) and the live transform of the accessory object. Empty slots are omitted unless includeEmpty=true.")]
+    public static Task<string> ListAccessories(
+        WebSocketService webSocketService,
+        int objectId,
+        [Description("Include empty slots too (default false: only present accessories)")] bool includeEmpty = false) =>
+        Send(webSocketService, new ClothingCommand
+        {
+            type = "clothing",
+            command = "accessories",
+            objectId = objectId,
+            includeEmpty = includeEmpty
+        }, 10000);
+
+    [McpServerTool, Description("Change an accessory's attach parent via ChaControl.ChangeAccessoryParent(slot, parentKey). parentKey is one of the accessory-parent keys reported by list_accessories (parentKey/defaultParentKey, e.g. 'a_n_headside', 'a_n_neck', 'a_n_hair_pin', 'a_n_hair_twin_R'), 'none' to attach to the root, or 'default' for the item's own default parent. The plugin reads the parent back and returns ACCESSORY_PARENT_INVALID when the item does not accept that key. Edits are synced into the coordinate so they persist in saved scenes.")]
+    public static Task<string> SetAccessoryParent(
+        WebSocketService webSocketService,
+        int objectId,
+        [Description("Accessory slot index")] int slot,
+        [Description("Parent key (bone name), 'none' for root, or 'default'")] string parentKey,
+        [Description("Optional: refuse to change if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
+        Send(webSocketService, new ClothingCommand
+        {
+            type = "clothing",
+            command = "accessory_parent",
+            objectId = objectId,
+            slot = slot,
+            parentKey = parentKey,
+            expectedSceneRevision = expectedSceneRevision
+        }, 10000);
+
+    [McpServerTool, Description("Move, rotate or scale an accessory. Units match the game's accessory panel and are stored in the card parts (addMove[0, pos/rot/scl]): move -100..100 (localPosition = move*0.01, clamped by the game), rotation in degrees (0..360), scale 0.01..100 (1.0 = original size; the game clamps above 100). Pass only the vectors you want to change, each [x,y,z]. Resets a vector by sending its identity values (move [0,0,0], rotation [0,0,0], scale [1,1,1]). Edits are synced with AssignCoordinate so they persist in saved scenes; returns stored values, the live transform, persistedToCoordinate and warnings.")]
+    public static Task<string> SetAccessoryTransform(
+        WebSocketService webSocketService,
+        int objectId,
+        [Description("Accessory slot index")] int slot,
+        [Description("Optional [x,y,z] move in maker units (-100..100)")] float[]? move = null,
+        [Description("Optional [x,y,z] rotation in degrees")] float[]? rotation = null,
+        [Description("Optional [x,y,z] scale (100 = original size)")] float[]? scale = null,
+        [Description("Optional: refuse to change if the scene revision differs from this value")] int? expectedSceneRevision = null) =>
+        Send(webSocketService, new ClothingCommand
+        {
+            type = "clothing",
+            command = "accessory_transform",
+            objectId = objectId,
+            slot = slot,
+            move = move,
+            rotation = rotation,
+            scale = scale,
+            expectedSceneRevision = expectedSceneRevision
+        }, 10000);
+
     private static async Task<string> Send(WebSocketService service, ClothingCommand request, int timeoutMs)
     {
         try

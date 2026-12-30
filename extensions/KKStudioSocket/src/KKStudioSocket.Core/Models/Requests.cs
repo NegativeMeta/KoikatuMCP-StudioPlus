@@ -130,6 +130,11 @@ namespace KKStudioSocket.Models.Requests
         public string coordinate;
         public bool force;
         public bool resetClothes;
+        public bool includeEmpty;
+        public string parentKey;
+        public float[] move;
+        public float[] rotation;
+        public float[] scale;
     }
 
     [Serializable]

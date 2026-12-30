@@ -40,7 +40,7 @@ namespace KKStudioSocket.Commands
             try
             {
                 var command = (cmd.command ?? "").ToLower();
-                if (command != "get" && StudioOperationCoordinator.IsBusy)
+                if (command != "get" && command != "accessories" && command != "coordinates" && StudioOperationCoordinator.IsBusy)
                 {
                     SendError("STUDIO_BUSY", "Studio is busy with " + StudioOperationCoordinator.StateName + ". Retry when it is idle.", new { sceneRevision = StudioOperationCoordinator.SceneRevision });
                     return;
@@ -68,6 +68,15 @@ namespace KKStudioSocket.Commands
                         break;
                     case "coordinate":
                         SetCoordinate(cmd);
+                        break;
+                    case "accessories":
+                        ListAccessories(cmd);
+                        break;
+                    case "accessory_parent":
+                        SetAccessoryParent(cmd);
+                        break;
+                    case "accessory_transform":
+                        SetAccessoryTransform(cmd);
                         break;
                     default:
                         SendError("INVALID_COMMAND", "Unsupported clothing command: " + cmd.command);
@@ -669,6 +678,400 @@ namespace KKStudioSocket.Commands
                     warnings = warnings
                 }
             }));
+        }
+
+        private void ListAccessories(ClothingCommand cmd)
+        {
+            var oci = FindCharacter(cmd.objectId);
+            if (oci == null)
+            {
+                SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
+                return;
+            }
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
+            var cha = oci.charInfo;
+            var status = oci.charFileStatus;
+            var show = status.showAccessory ?? new bool[0];
+            var objs = cha.objAccessory;
+            var infos = cha.infoAccessory;
+            var coord = cha.nowCoordinate;
+            var parts = coord != null && coord.accessory != null ? coord.accessory.parts : null;
+            var acsMove = cha.objAcsMove;
+
+            int count = show.Length;
+            if (objs != null && objs.Length > count) count = objs.Length;
+            if (infos != null && infos.Length > count) count = infos.Length;
+            if (parts != null && parts.Length > count) count = parts.Length;
+
+            var list = new List<object>();
+            int presentCount = 0, visibleCount = 0, extendedPresent = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                bool present = false;
+                try { present = objs != null && i < objs.Length && objs[i] != null; } catch { present = false; }
+                bool visible = i < show.Length && show[i];
+                if (present) presentCount++;
+                if (present && visible) visibleCount++;
+                var isExtended = i >= 20;
+                if (present && isExtended) extendedPresent++;
+                if (!present && !cmd.includeEmpty) continue;
+
+                string itemName = null;
+                int itemCategory = -1;
+                try
+                {
+                    if (infos != null && i < infos.Length && infos[i] != null)
+                    {
+                        itemName = infos[i].Name;
+                        itemCategory = infos[i].Category;
+                    }
+                }
+                catch { itemName = null; }
+
+                int itemType = -1, itemId = -1;
+                string parentKey = null;
+                bool noShake = false, partsOfHead = false, hideCategory = false;
+                var moveInfo = new float[] { 0f, 0f, 0f };
+                var rotInfo = new float[] { 0f, 0f, 0f };
+                var sclInfo = new float[] { 1f, 1f, 1f };
+                try
+                {
+                    if (parts != null && i < parts.Length && parts[i] != null)
+                    {
+                        var part = parts[i];
+                        itemType = part.type;
+                        itemId = part.id;
+                        parentKey = part.parentKey;
+                        noShake = part.noShake;
+                        partsOfHead = part.partsOfHead;
+                        try { hideCategory = part.hideCategory != 0; } catch { }
+                        var addMove = part.addMove;
+                        if (addMove != null && addMove.GetLength(0) > 0 && addMove.GetLength(1) > 2)
+                        {
+                            var p0 = addMove[0, 0]; moveInfo = new float[] { p0.x, p0.y, p0.z };
+                            var p1 = addMove[0, 1]; rotInfo = new float[] { p1.x, p1.y, p1.z };
+                            var p2 = addMove[0, 2]; sclInfo = new float[] { p2.x, p2.y, p2.z };
+                        }
+                    }
+                }
+                catch { }
+
+                object live = null;
+                try
+                {
+                    var go = acsMove != null ? acsMove[i, 0] : null;
+                    if (go != null)
+                    {
+                        var t = go.transform;
+                        var lp = t.localPosition;
+                        var le = t.localEulerAngles;
+                        var ls = t.localScale;
+                        live = new
+                        {
+                            localPosition = new[] { R(lp.x), R(lp.y), R(lp.z) },
+                            localEulerAngles = new[] { R(le.x), R(le.y), R(le.z) },
+                            localScale = new[] { R(ls.x), R(ls.y), R(ls.z) }
+                        };
+                    }
+                }
+                catch { live = null; }
+
+                list.Add(new
+                {
+                    slot = i,
+                    present = present,
+                    visible = visible,
+                    extended = isExtended,
+                    type = itemType,
+                    id = itemId,
+                    name = itemName,
+                    itemCategory = itemCategory,
+                    parentKey = parentKey,
+                    defaultParentKey = TryGetDefaultParent(cha, i),
+                    noShake = noShake,
+                    partsOfHead = partsOfHead,
+                    hideCategory = hideCategory,
+                    move = moveInfo,
+                    rotation = rotInfo,
+                    scale = sclInfo,
+                    live = live
+                });
+            }
+
+            Send(JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "Accessories listed",
+                data = new
+                {
+                    objectId = cmd.objectId,
+                    slotCount = count,
+                    vanillaSlots = Math.Min(20, count),
+                    extendedSlots = Math.Max(0, count - 20),
+                    presentCount = presentCount,
+                    visibleCount = visibleCount,
+                    extendedPresentCount = extendedPresent,
+                    sceneRevision = StudioOperationCoordinator.SceneRevision,
+                    accessories = list
+                }
+            }));
+        }
+
+        /// <summary>
+        /// ChaControl keeps the live coordinate in a separate nowCoordinate object; Studio's scene
+        /// save serializes chaFile.coordinate[type]. ChaControl.AssignCoordinate copies nowCoordinate
+        /// into the file slot (what Studio.OCIChar.LoadClothesFile does), so accessory edits need
+        /// this sync before saving.
+        /// </summary>
+        private static bool SyncNowCoordinate(ChaControl cha, ChaFileStatus status, List<string> warnings)
+        {
+            try
+            {
+                var ok = cha.AssignCoordinate((ChaFileDefine.CoordinateType)status.coordinateType);
+                if (!ok && warnings != null) warnings.Add("AssignCoordinate reported failure; accessory edits may not persist in the saved card.");
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                if (warnings != null) warnings.Add("AssignCoordinate failed: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static string TryGetDefaultParent(ChaControl cha, int slot)
+        {
+            try { return cha.GetAccessoryDefaultParentStr(slot); } catch { return null; }
+        }
+
+        private void SetAccessoryParent(ClothingCommand cmd)
+        {
+            var oci = FindCharacter(cmd.objectId);
+            if (oci == null)
+            {
+                SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
+                return;
+            }
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
+            var cha = oci.charInfo;
+            var status = oci.charFileStatus;
+            var show = status.showAccessory ?? new bool[0];
+            var objs = cha.objAccessory;
+            var slot = cmd.slot;
+            if (slot < 0 || slot >= show.Length)
+            {
+                SendError("INVALID_SLOT", "Accessory slot out of range (0-" + (show.Length - 1) + ").");
+                return;
+            }
+            if (objs == null || slot >= objs.Length || objs[slot] == null)
+            {
+                SendError("ACCESSORY_SLOT_EMPTY", "Accessory slot " + slot + " is empty.", new { slot = slot });
+                return;
+            }
+
+            var coord = cha.nowCoordinate;
+            var parts = coord != null && coord.accessory != null ? coord.accessory.parts : null;
+            string previous = null;
+            try { if (parts != null && slot < parts.Length && parts[slot] != null) previous = parts[slot].parentKey; } catch { }
+
+            var requested = cmd.parentKey;
+            if (string.IsNullOrEmpty(requested))
+            {
+                SendError("INVALID_ARGUMENTS", "parentKey is required. Pass a bone/parent key such as 'cf_j_head', 'cf_j_hand_R', 'none' for the root, or 'default' to restore the item's default parent.");
+                return;
+            }
+            if (requested == "default")
+            {
+                requested = TryGetDefaultParent(cha, slot);
+                if (string.IsNullOrEmpty(requested))
+                {
+                    SendError("NO_DEFAULT_PARENT", "The game did not report a default parent for slot " + slot + ".");
+                    return;
+                }
+            }
+
+            bool ok;
+            try
+            {
+                ok = cha.ChangeAccessoryParent(slot, requested);
+            }
+            catch (Exception ex)
+            {
+                SendError("ACCESSORY_PARENT_FAILED", ex.Message);
+                return;
+            }
+
+            string after = null;
+            try { if (parts != null && slot < parts.Length && parts[slot] != null) after = parts[slot].parentKey; } catch { }
+            var afterNorm = (after ?? "").Trim();
+            var reqNorm = requested.Trim();
+            var matched = string.Equals(afterNorm, reqNorm, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(reqNorm, "none", StringComparison.OrdinalIgnoreCase) && (afterNorm.Length == 0 || string.Equals(afterNorm, "none", StringComparison.OrdinalIgnoreCase)));
+            if (!ok || !matched)
+            {
+                var warningsParent = new List<string>();
+                if (ok && !matched) warningsParent.Add("The game accepted the call but the accessory kept a different parent; ChangeAccessoryParent only accepts this item's supported parent keys.");
+                SendError("ACCESSORY_PARENT_INVALID", "Parent '" + requested + "' is not available for slot " + slot + " (" + (after ?? previous ?? "none") + "). Use a key reported by list_accessories (parentKey/defaultParentKey, e.g. 'a_n_headside', 'a_n_neck', 'a_n_hair_pin'), 'none' for root, or 'default'.", new { slot = slot, requestedParentKey = requested, currentParentKey = after ?? previous, warnings = warningsParent });
+                return;
+            }
+
+            var warnings = new List<string>();
+            var persisted = SyncNowCoordinate(cha, status, warnings);
+
+            Send(JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "Accessory parent updated",
+                data = new
+                {
+                    objectId = cmd.objectId,
+                    slot = slot,
+                    previousParentKey = previous,
+                    parentKey = after ?? requested,
+                    persistedToCoordinate = persisted,
+                    warnings = warnings,
+                    sceneRevision = StudioOperationCoordinator.SceneRevision
+                }
+            }));
+        }
+
+        private void SetAccessoryTransform(ClothingCommand cmd)
+        {
+            var oci = FindCharacter(cmd.objectId);
+            if (oci == null)
+            {
+                SendError("OBJECT_NOT_FOUND", "Character with objectId " + cmd.objectId + " was not found.");
+                return;
+            }
+            if (CheckStaleScene(cmd)) return;
+            if (!EnsureReady(oci, cmd.objectId)) return;
+
+            var cha = oci.charInfo;
+            var status = oci.charFileStatus;
+            var show = status.showAccessory ?? new bool[0];
+            var objs = cha.objAccessory;
+            var slot = cmd.slot;
+            if (slot < 0 || slot >= show.Length)
+            {
+                SendError("INVALID_SLOT", "Accessory slot out of range (0-" + (show.Length - 1) + ").");
+                return;
+            }
+            if (objs == null || slot >= objs.Length || objs[slot] == null)
+            {
+                SendError("ACCESSORY_SLOT_EMPTY", "Accessory slot " + slot + " is empty.", new { slot = slot });
+                return;
+            }
+            if (cmd.move == null && cmd.rotation == null && cmd.scale == null)
+            {
+                SendError("INVALID_ARGUMENTS", "Pass at least one of move, rotation or scale (3 values each). Units follow the game's accessory panel: move -100..100, rotation degrees 0..360, scale 0.01..100 (100 = original size).");
+                return;
+            }
+
+            var coord = cha.nowCoordinate;
+            var parts = coord != null && coord.accessory != null ? coord.accessory.parts : null;
+            if (parts == null || slot >= parts.Length || parts[slot] == null)
+            {
+                SendError("ACCESSORY_SLOT_EMPTY", "Accessory slot " + slot + " has no persisted part data.", new { slot = slot });
+                return;
+            }
+
+            var applied = new List<string>();
+            var errors = new List<string>();
+            try
+            {
+                if (cmd.move != null)
+                {
+                    if (cmd.move.Length != 3) { SendError("INVALID_ARGUMENTS", "move must contain exactly 3 values [x,y,z]."); return; }
+                    if (!cha.SetAccessoryPos(slot, 0, cmd.move[0], false, 1)) errors.Add("move.x");
+                    if (!cha.SetAccessoryPos(slot, 0, cmd.move[1], false, 2)) errors.Add("move.y");
+                    if (!cha.SetAccessoryPos(slot, 0, cmd.move[2], false, 4)) errors.Add("move.z");
+                    applied.Add("move");
+                }
+                if (cmd.rotation != null)
+                {
+                    if (cmd.rotation.Length != 3) { SendError("INVALID_ARGUMENTS", "rotation must contain exactly 3 values [x,y,z]."); return; }
+                    if (!cha.SetAccessoryRot(slot, 0, cmd.rotation[0], false, 1)) errors.Add("rotation.x");
+                    if (!cha.SetAccessoryRot(slot, 0, cmd.rotation[1], false, 2)) errors.Add("rotation.y");
+                    if (!cha.SetAccessoryRot(slot, 0, cmd.rotation[2], false, 4)) errors.Add("rotation.z");
+                    applied.Add("rotation");
+                }
+                if (cmd.scale != null)
+                {
+                    if (cmd.scale.Length != 3) { SendError("INVALID_ARGUMENTS", "scale must contain exactly 3 values [x,y,z]."); return; }
+                    if (!cha.SetAccessoryScl(slot, 0, cmd.scale[0], false, 1)) errors.Add("scale.x");
+                    if (!cha.SetAccessoryScl(slot, 0, cmd.scale[1], false, 2)) errors.Add("scale.y");
+                    if (!cha.SetAccessoryScl(slot, 0, cmd.scale[2], false, 4)) errors.Add("scale.z");
+                    applied.Add("scale");
+                }
+
+                try { cha.UpdateAccessoryMoveFromInfo(slot); } catch { }
+            }
+            catch (Exception ex)
+            {
+                SendError("ACCESSORY_TRANSFORM_FAILED", ex.Message);
+                return;
+            }
+
+            var syncWarnings = new List<string>();
+            var syncOk = SyncNowCoordinate(cha, status, syncWarnings);
+
+            var part = parts[slot];
+            var addMove = part.addMove;
+            var moveInfo = new float[] { 0f, 0f, 0f };
+            var rotInfo = new float[] { 0f, 0f, 0f };
+            var sclInfo = new float[] { 1f, 1f, 1f };
+            if (addMove != null && addMove.GetLength(0) > 0 && addMove.GetLength(1) > 2)
+            {
+                moveInfo = new[] { R(addMove[0, 0].x), R(addMove[0, 0].y), R(addMove[0, 0].z) };
+                rotInfo = new[] { R(addMove[0, 1].x), R(addMove[0, 1].y), R(addMove[0, 1].z) };
+                sclInfo = new[] { R(addMove[0, 2].x), R(addMove[0, 2].y), R(addMove[0, 2].z) };
+            }
+            object live = null;
+            try
+            {
+                var go = cha.objAcsMove != null ? cha.objAcsMove[slot, 0] : null;
+                if (go != null)
+                {
+                    var t = go.transform;
+                    var lp = t.localPosition; var le = t.localEulerAngles; var ls = t.localScale;
+                    live = new
+                    {
+                        localPosition = new[] { R(lp.x), R(lp.y), R(lp.z) },
+                        localEulerAngles = new[] { R(le.x), R(le.y), R(le.z) },
+                        localScale = new[] { R(ls.x), R(ls.y), R(ls.z) }
+                    };
+                }
+            }
+            catch { live = null; }
+
+            Send(JsonConvert.SerializeObject(new
+            {
+                type = "success",
+                message = "Accessory transform updated",
+                data = new
+                {
+                    objectId = cmd.objectId,
+                    slot = slot,
+                    applied = applied,
+                    rejectedComponents = errors,
+                    move = moveInfo,
+                    rotation = rotInfo,
+                    scale = sclInfo,
+                    live = live,
+                    persistedToCoordinate = syncOk,
+                    warnings = syncWarnings,
+                    sceneRevision = StudioOperationCoordinator.SceneRevision
+                }
+            }));
+        }
+
+        private static float R(float v)
+        {
+            return (float)Math.Round(v, 4);
         }
 
         private static bool TryResolveCoordinate(string value, out ChaFileDefine.CoordinateType type)

@@ -363,6 +363,18 @@ namespace KKStudioSocket
                         }
                         break;
 
+                    case "map":
+                        var mapCmd = JsonConvert.DeserializeObject<StudioMapCommand>(e.Data);
+                        if (mapCmd != null)
+                        {
+                            EnqueueAction(() =>
+                            {
+                                var mapHandler = new MapCommandHandler(Send);
+                                mapHandler.Handle(mapCmd);
+                            });
+                        }
+                        break;
+
                     default:
                         KKStudioSocketPlugin.Logger.LogWarning($"Unsupported command type: {baseCommand.type}");
                         break;

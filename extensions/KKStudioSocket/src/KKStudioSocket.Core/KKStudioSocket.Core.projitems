@@ -28,6 +28,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Commands\ClothingCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\PoseCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\ExpressionCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\MapCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\StudioOperationCoordinator.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\AnimationControlGuard.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Requests.cs" />

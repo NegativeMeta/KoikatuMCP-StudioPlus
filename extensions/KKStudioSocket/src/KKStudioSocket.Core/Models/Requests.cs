@@ -138,6 +138,15 @@ namespace KKStudioSocket.Models.Requests
     }
 
     [Serializable]
+    public class StudioMapCommand : BaseCommand
+    {
+        public string command;
+        public int no = -1;
+        public bool? close;
+        public int expectedSceneRevision;
+    }
+
+    [Serializable]
     public class FaceCommand : BaseCommand
     {
         public string command;

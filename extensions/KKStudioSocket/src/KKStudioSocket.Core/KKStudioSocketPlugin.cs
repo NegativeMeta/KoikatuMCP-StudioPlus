@@ -8,6 +8,7 @@ using WebSocketSharp;
 using WebSocketSharp.Server;
 using KKAPI;
 using KKStudioSocket.Services;
+using KKStudioSocket.Commands;
 
 namespace KKStudioSocket
 {
@@ -16,7 +17,7 @@ namespace KKStudioSocket
     {
         public const string GUID = "KKStudioSocket";
         public const string Name = "KKStudioSocket";
-        public const string Version = "1.4.0";
+        public const string Version = "1.5.0";
 
         public static KKStudioSocketPlugin Instance { get; private set; }
 
@@ -36,6 +37,7 @@ namespace KKStudioSocket
         private void Awake()
         {
             Instance = this;
+            StudioOperationCoordinator.SceneChanged = ClearSceneBindings;
             Logger = base.Logger;
             Logger.LogInfo($"Awaking {Name} v{Version}");
 
@@ -61,6 +63,25 @@ namespace KKStudioSocket
             {
                 Logger.LogWarning($"OnExternalSceneLoad failed: {ex.Message}");
             }
+        }
+
+        private static void ClearSceneBindings()
+        {
+            // An optional integration must never prevent scene revision advancement.
+            Integrations.NodesConstraintsAdapter.ClearIds();
+            try { LookAtService.Tick(true); }
+            catch (Exception ex) { Logger.LogWarning(ex); }
+            try { EffectsCommandHandler.ResetFocus(); }
+            catch (Exception ex) { Logger.LogWarning(ex); }
+            try { LightingCommandHandler.RestoreSkybox(); }
+            catch (Exception ex) { Logger.LogWarning(ex); }
+        }
+
+        private void LateUpdate()
+        {
+            if (_studio == null || StudioOperationCoordinator.IsBusy) return;
+            LookAtService.Tick(false);
+            EffectsCommandHandler.UpdateFocus();
         }
 
         private void Update()
@@ -123,6 +144,8 @@ namespace KKStudioSocket
 
         private void OnDestroy()
         {
+            StudioOperationCoordinator.SceneChanged = null;
+            ClearSceneBindings();
             Instance = null;
             if (KKAPI.KoikatuAPI.GetCurrentGameMode() == GameMode.Studio && this._studio != null)
             {

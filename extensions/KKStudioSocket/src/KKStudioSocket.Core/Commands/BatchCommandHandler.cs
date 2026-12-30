@@ -78,16 +78,18 @@ namespace KKStudioSocket.Commands
 
                 // Handlers signal completion only after their own scene/map/Animator callbacks.
                 while (response == null) yield return null;
-                if (op?.tool == "add_character" && !cmd.dryRun && response.Value<bool>("ok"))
+                if ((op?.tool == "add_character" || op?.tool == "duplicate_object") && !cmd.dryRun && response.Value<bool>("ok"))
                 {
-                    var id = response.Value<int>("objectId");
+                    var ids = op.tool == "add_character" ? new[] { response.Value<int>("objectId") }
+                        : response["data"]["characterIds"].ToObject<int[]>();
                     var timer = Stopwatch.StartNew();
-                    while (!Ready(id) && timer.ElapsedMilliseconds < 30000 && revision == Coordinator.SceneRevision)
+                    while (!ids.All(Ready) && timer.ElapsedMilliseconds < 30000 && revision == Coordinator.SceneRevision)
                         yield return null;
-                    if (!Ready(id))
+                    if (!ids.All(Ready))
                     {
                         response = JObject.Parse(CommandDispatcher.Error("CHARACTER_NOT_READY", "Character was added but did not finish loading."));
-                        response["objectId"] = id;
+                        response["objectId"] = ids.First(id => !Ready(id));
+                        response["partialMutation"] = true;
                     }
                 }
                 var ok = response.Value<bool>("ok");

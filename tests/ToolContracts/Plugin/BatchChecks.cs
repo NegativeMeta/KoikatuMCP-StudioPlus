@@ -112,6 +112,57 @@ public static class BatchChecks
         throw new Exception("Expected " + code);
     }
 
+    private static void CheckDirectionRoutes(Dictionary<string, JObject> refs)
+    {
+        JObject Build(string tool, string json) => BatchCatalog.Build(new BatchOperation {
+            tool = tool, args = JObject.Parse(json)
+        }, refs, false, null);
+
+        void Reject(string tool, string json)
+        {
+            try { Build(tool, json); }
+            catch (CommandException ex) when (ex.Code == "INVALID_ARGUMENT") { return; }
+            throw new Exception("Invalid arguments accepted for " + tool);
+        }
+
+        var light = Build("update_light", "{objectId:7,shadow:false,drawTarget:true}").ToObject<UpdateCommand>();
+        var character = Build("character_light_set", "{rotation:[-12,20],intensity:0,shadow:false}").ToObject<LightingCommand>();
+        if (light.id != 7 || light.shadow != false || light.drawTarget != true ||
+            character.rotation[0] != -12 || character.shadow != false || character.intensity != 0)
+            throw new Exception("Light channels lost on the wire.");
+        var effects = Build("effects_set", @"{bloom:{intensity:0.3},fog:{color:[0,0.4,1]},dof:{enabled:false},
+            ambientOcclusion:{radius:0.1},vignette:{enabled:true},sunShafts:{caster:'$actor.objects.0.objectId'},
+            colorCorrection:{no:0,blend:0.3}}").ToObject<EffectsCommand>();
+        if (effects.bloom.intensity != .3f || effects.fog.color[2] != 1 || effects.dof.enabled != false ||
+            effects.ambientOcclusion.radius != .1f || effects.vignette.enabled != true ||
+            effects.sunShafts.caster != 7 || effects.colorCorrection.no != 0)
+            throw new Exception("Effect object or reference lost.");
+        var aim = Build("light_aim_at", "{lightId:2,target:{objectId:'$actor.objects.0.objectId',bone:'head',offset:[0,1,0]}}");
+        var ik = Build("set_ik_target", "{characterId:7,target:'RightHand',enabled:false,rotation:[1,2,3]}");
+        var gaze = Build("look_at", "{characterId:5,target:{objectId:7}}");
+        var attach = Build("attach_to_bone", "{characterId:7,objectId:9,bone:'hand'}");
+        var link = Build("constraint_create", "{source:{objectId:7,bone:'head'},target:{objectId:9}}");
+        var copy = Build("copy_pose", "{sourceCharacterId:3,targetCharacterIds:['$actor.objects.0.objectId']}");
+        if ((int)aim["target"]["objectId"] != 7 || (string)ik["space"] != "world" || (bool)ik["enabled"] ||
+            (string)gaze["mode"] != "both" || (bool)gaze["follow"] || !(bool)attach["keepWorld"] ||
+            !(bool)link["keepOffset"] || (bool)link["scale"] || !(bool)link["rotation"] ||
+            (int)copy["targetCharacterIds"][0] != 7 || !(bool)copy["includeIK"] || (bool)copy["includeExpression"] ||
+            (string)Build("mirror_pose", "{characterId:7}")["direction"] != "swap")
+            throw new Exception("Direction batch defaults or references changed.");
+        Reject("character_light_set", "{rotation:[1,2,3]}");
+        Reject("update_transform", "{objectId:7,rotation:[1,2]}");
+        Reject("effects_set", "{dof:{distance:1}}");
+        Reject("effects_set", "{fog:{color:[0,1]}}");
+        Reject("camera_focus", "{target:{bone:'head'}}");
+        Reject("set_hand_pose", "{characterId:7,side:'both',poseId:0}");
+        Reject("kinematics_set", "{characterId:7,mode:'pose'}");
+        Reject("constraint_create", "{source:{objectId:7},target:8}");
+        Reject("duplicate_object", "{objectId:7,count:21}");
+        Reject("copy_transform", "{sourceId:7,targetIds:[false]}");
+        Reject("mirror_pose", "{characterId:7,direction:'up'}");
+        Console.WriteLine("Lighting, nested effects, IK, gaze, attachment, constraint and transfer routes passed.");
+    }
+
     public static void Check(string[] toolNames)
     {
         var routes = (IDictionary)typeof(BatchCatalog).GetField("Routes", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
@@ -162,6 +213,7 @@ public static class BatchChecks
         }, refs, false, null);
         if ((int)expression["objectId"] != 7 || (string)expression["type"] != "face")
             throw new Exception("Nested reference failed.");
+        CheckDirectionRoutes(refs);
         AnimationChecks.Check();
         Console.WriteLine("Batch catalog, 50-step recovery, dry run, references, cancellation and revisions passed.");
     }

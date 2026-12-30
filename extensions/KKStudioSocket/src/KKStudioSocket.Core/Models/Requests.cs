@@ -32,6 +32,8 @@ namespace KKStudioSocket.Models.Requests
         public float? range; // Light range (Point: 0.1-100, Spot: 0.5-100)
         public float? spotAngle; // Spot angle (1-179 degrees)
         public bool? enable; // Light enabled/disabled
+        public bool? shadow;
+        public bool? drawTarget;
     }
 
     [Serializable]
@@ -91,6 +93,181 @@ namespace KKStudioSocket.Models.Requests
         public int? objectId { get; set; }
         public string bone { get; set; }
         public float[] offset { get; set; }
+    }
+
+    [Serializable]
+    public class BloomSettings
+    {
+        public bool? enabled { get; set; }
+        public float? intensity { get; set; }
+        public float? blur { get; set; }
+        public float? threshold { get; set; }
+    }
+
+    [Serializable]
+    public class FogSettings
+    {
+        public bool? enabled { get; set; }
+        public float[] color { get; set; }
+        public float? height { get; set; }
+        public float? startDistance { get; set; }
+    }
+
+    [Serializable]
+    public class DofSettings
+    {
+        public bool? enabled { get; set; }
+        public float? aperture { get; set; }
+        public float? focalSize { get; set; }
+    }
+
+    [Serializable]
+    public class AmbientOcclusionSettings
+    {
+        public bool? enabled { get; set; }
+        public float[] color { get; set; }
+        public float? radius { get; set; }
+    }
+
+    [Serializable]
+    public class VignetteSettings
+    {
+        public bool? enabled { get; set; }
+    }
+
+    [Serializable]
+    public class SunShaftsSettings
+    {
+        public bool? enabled { get; set; }
+        public float[] color { get; set; }
+        public float[] thresholdColor { get; set; }
+        public int? caster { get; set; }
+    }
+
+    [Serializable]
+    public class ColorCorrectionSettings
+    {
+        public int? no { get; set; }
+        public float? blend { get; set; }
+    }
+
+    [Serializable]
+    public class LightingCommand : BaseCommand
+    {
+        public string command;
+        public int? objectId;
+        public int? lightId;
+        public TargetRef target;
+        public float[] color;
+        public float? intensity;
+        public float[] rotation;
+        public bool? shadow;
+        public int? sunType;
+        public int? mapLightType;
+        public string fileName;
+        public bool? visible;
+        public string preset;
+    }
+
+    [Serializable]
+    public class EffectsCommand : BaseCommand
+    {
+        public string command;
+        public BloomSettings bloom;
+        public FogSettings fog;
+        public DofSettings dof;
+        public AmbientOcclusionSettings ambientOcclusion;
+        public VignetteSettings vignette;
+        public SunShaftsSettings sunShafts;
+        public ColorCorrectionSettings colorCorrection;
+        public TargetRef target;
+        public float? aperture;
+        public float? focalSize;
+        public bool? follow;
+    }
+
+    [Serializable]
+    public class IKCommand : BaseCommand
+    {
+        public string command;
+        public int? characterId;
+        public string mode;
+        public string target;
+        public float[] position;
+        public float[] rotation;
+        public string space;
+        public bool? enabled;
+        public string side;
+        public int? poseId;
+    }
+
+    [Serializable]
+    public class GazeCommand : BaseCommand
+    {
+        public string command;
+        public int? characterId;
+        public TargetRef target;
+        public string mode;
+        public bool? follow;
+    }
+
+    [Serializable]
+    public class AttachmentCommand : BaseCommand
+    {
+        public string command;
+        public int? characterId;
+        public int? objectId;
+        public string bone;
+        public bool? keepWorld;
+        public float[] localPosition;
+        public float[] localRotation;
+    }
+
+    [Serializable]
+    public class ConstraintCommand : BaseCommand
+    {
+        public string command;
+        public TargetRef source;
+        public TargetRef target;
+        public bool? position;
+        public bool? rotation;
+        public bool? scale;
+        public bool? keepOffset;
+        public int? constraintId;
+    }
+
+    [Serializable]
+    public class TransferCommand : BaseCommand
+    {
+        public string command;
+        public int? objectId;
+        public int? count;
+        public float[] offset;
+        public bool? includeChildren;
+        public string name;
+        public int? sourceId;
+        public int[] targetIds;
+        public bool? position;
+        public bool? rotation;
+        public bool? scale;
+        public string space;
+        public int? sourceCharacterId;
+        public int[] targetCharacterIds;
+        public bool? includeFK;
+        public bool? includeIK;
+        public bool? includeHands;
+        public bool? includeExpression;
+        public int? characterId;
+        public string direction;
+    }
+
+    [Serializable]
+    public class SkyboxCommand : BaseCommand
+    {
+        public string command;
+        public string preset;
+        public float? rotation;
+        public float? exposure;
     }
 
     [Serializable]

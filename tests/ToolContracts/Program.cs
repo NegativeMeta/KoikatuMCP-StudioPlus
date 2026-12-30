@@ -33,8 +33,8 @@ var legacy = """
     screenshot
     """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 var missing = legacy.Except(tools.Keys).ToArray();
-if (missing.Length != 0 || tools.Count != 88)
-    throw new Exception($"Expected 88 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
+if (missing.Length != 0 || tools.Count != 122)
+    throw new Exception($"Expected 122 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
 
 void Check(string tool, string parameters, string required = "")
 {
@@ -62,7 +62,41 @@ Check("world_to_screen", "positions cameraId", "positions");
 Check("measure_distance", "from to", "from to");
 Check("capture_frame", "width height waitFrames hideUI mark");
 Check("update_color", "objectId color colorIndex alpha", "objectId");
-Check("update_light", "objectId intensity range spotAngle enable color", "objectId");
+Check("update_light", "objectId intensity range spotAngle enable color shadow drawTarget", "objectId");
+Check("list_light_types", "");
+Check("get_light", "objectId", "objectId");
+Check("light_aim_at", "lightId target", "lightId target");
+Check("lighting_get", "");
+Check("character_light_set", "color intensity rotation shadow");
+Check("map_lighting_set", "sunType mapLightType");
+Check("list_map_lighting_presets", "");
+Check("list_backgrounds", "");
+Check("set_background", "fileName visible");
+Check("set_frame", "fileName visible");
+Check("lighting_apply_preset", "preset", "preset");
+Check("effects_get", "");
+Check("effects_set", "bloom fog dof ambientOcclusion vignette sunShafts colorCorrection");
+Check("camera_focus", "target aperture focalSize follow", "target");
+Check("kinematics_get", "characterId", "characterId");
+Check("kinematics_set", "characterId mode", "characterId mode");
+Check("list_ik_targets", "characterId", "characterId");
+Check("set_ik_target", "characterId target position rotation space enabled", "characterId target");
+Check("list_hand_poses", "");
+Check("set_hand_pose", "characterId side poseId", "characterId side poseId");
+Check("look_at", "characterId target mode follow", "characterId target");
+Check("look_at_reset", "characterId", "characterId");
+Check("list_attachment_points", "characterId", "characterId");
+Check("attach_to_bone", "objectId characterId bone keepWorld localPosition localRotation", "objectId characterId bone");
+Check("constraint_create", "source target position rotation scale keepOffset", "source target");
+Check("constraint_list", "");
+Check("constraint_delete", "constraintId", "constraintId");
+Check("duplicate_object", "objectId count offset includeChildren", "objectId");
+Check("rename_object", "objectId name", "objectId name");
+Check("copy_transform", "sourceId targetIds position rotation scale space", "sourceId targetIds");
+Check("copy_pose", "sourceCharacterId targetCharacterIds includeFK includeIK includeHands includeExpression", "sourceCharacterId targetCharacterIds");
+Check("mirror_pose", "characterId direction", "characterId");
+Check("skybox_get", "");
+Check("skybox_set", "preset rotation exposure");
 Check("screenshot", "width height transparency mark");
 Check("camera_setview", "position rotation fov");
 Check("camera_getview", "");
@@ -126,5 +160,34 @@ foreach (var name in new[] { "objectId", "bone", "offset" })
 var target = JsonSerializer.Deserialize<TargetRef>("""{"objectId":12,"bone":"cf_j_head","offset":[0,0.05,0]}""");
 if (target?.objectId != 12 || target.bone != "cf_j_head" || target.offset?[1] != 0.05f)
     throw new Exception("TargetRef did not deserialize correctly.");
+if (Default("look_at", "mode").GetString() != "both" || Default("camera_focus", "follow").GetBoolean() ||
+    Default("set_ik_target", "space").GetString() != "world" || !Default("attach_to_bone", "keepWorld").GetBoolean() ||
+    Default("constraint_create", "scale").GetBoolean() || !Default("constraint_create", "keepOffset").GetBoolean() ||
+    Default("duplicate_object", "count").GetInt32() != 1 || !Default("duplicate_object", "includeChildren").GetBoolean() ||
+    Default("copy_transform", "space").GetString() != "local" || Default("copy_pose", "includeExpression").GetBoolean() ||
+    Default("mirror_pose", "direction").GetString() != "swap")
+    throw new Exception("Unexpected lighting or direction defaults.");
+
+// Compare public schema with the actual serialized nested fields on both sides.
+var fx = tools["effects_set"].GetProperty("properties");
+foreach (var (name, keys) in new Dictionary<string, string> {
+    ["bloom"] = "enabled intensity blur threshold", ["fog"] = "enabled color height startDistance",
+    ["dof"] = "enabled aperture focalSize", ["ambientOcclusion"] = "enabled color radius",
+    ["vignette"] = "enabled", ["sunShafts"] = "enabled color thresholdColor caster", ["colorCorrection"] = "no blend"
+})
+{
+    var fields = fx.GetProperty(name).GetProperty("properties").EnumerateObject().Select(p => p.Name);
+    var settings = typeof(plugin::KKStudioSocket.Models.Requests.EffectsCommand).GetField(name)!.FieldType;
+    if (string.Join(" ", fields) != keys || !settings.GetProperties().Select(p => p.Name).SequenceEqual(keys.Split(' ')))
+        throw new Exception("Unexpected settings for " + name);
+}
+var json = JsonSerializer.Serialize(new EffectsCommand {
+    type = "effects", command = "effects_set", bloom = new() { enabled = false, intensity = 0 },
+    fog = new() { color = [0, .5f, 1] }, sunShafts = new() { caster = -1 }
+}, new JsonSerializerOptions { IncludeFields = true });
+var patch = JsonSerializer.Deserialize<plugin::KKStudioSocket.Models.Requests.EffectsCommand>(json,
+    new JsonSerializerOptions { IncludeFields = true })!;
+if (patch.bloom.enabled != false || patch.bloom.intensity != 0 || patch.fog.color[1] != .5f || patch.sunShafts.caster != -1)
+    throw new Exception("Effect DTO mismatch.");
 plugin::BatchChecks.Check(tools.Keys.ToArray());
-Console.WriteLine($"Found {tools.Count} unique tools. Camera, spatial, capture, update, persistence and automation contracts passed.");
+Console.WriteLine($"Found {tools.Count} unique tools. All MCP contract checks passed.");

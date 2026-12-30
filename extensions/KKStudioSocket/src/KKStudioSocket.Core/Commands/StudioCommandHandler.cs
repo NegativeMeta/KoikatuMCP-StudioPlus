@@ -160,6 +160,12 @@ namespace KKStudioSocket.Commands
                     try { CameraFovAdapter.RequireStore(); compatible = true; }
                     catch (Exception) { compatible = false; }
                 }
+                if (pair.Key == "KK_FKIK") compatible = IKCommandHandler.FKIK() != null;
+                if (pair.Key == "NodesConstraints")
+                {
+                    try { new NodesConstraintsAdapter(); compatible = true; }
+                    catch (Exception) { compatible = false; }
+                }
                 integrations[pair.Key] = new
                 {
                     installed = asm != null || pair.Value.Any(name => installed.Contains(name + ".dll")),
@@ -178,6 +184,19 @@ namespace KKStudioSocket.Commands
             {
                 pluginVersion = KKStudioSocketPlugin.Version, cmd.mcpVersion, integrations, scanError,
                 native = new {
+                    characterLight = Studio.Studio.Instance.cameraLightCtrl != null,
+                    sunVariants = Studio.Map.Instance?.isSunLightInfo == true,
+                    mapLightType = false, skyboxPresets = false,
+                    skybox = UnityEngine.RenderSettings.skybox != null,
+                    effects = new {
+                        bloom = EffectsCommandHandler.Available("bloomAndFlares"),
+                        dof = EffectsCommandHandler.Available("depthOfField"),
+                        fog = EffectsCommandHandler.Available("globalFog"),
+                        ambientOcclusion = EffectsCommandHandler.Available("amplifyOcclusionEffect"),
+                        vignette = EffectsCommandHandler.Available("vignetteAndChromaticAberration"),
+                        sunShafts = EffectsCommandHandler.Available("_sunShafts"),
+                        colorCorrection = EffectsCommandHandler.Available("amplifyColorEffect")
+                    },
                     cameraOrbit = Studio.Studio.Instance.cameraCtrl != null,
                     animations = Studio.Info.Instance?.dicAnimeLoadInfo != null,
                     routes = typeof(OCIChar).Assembly.GetType("Studio.OCIRoute") != null,

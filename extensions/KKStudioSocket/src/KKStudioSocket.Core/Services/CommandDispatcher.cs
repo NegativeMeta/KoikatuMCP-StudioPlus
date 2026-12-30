@@ -22,6 +22,11 @@ namespace KKStudioSocket.Services
                 case "camera": return command != "get_state" && command != "getview" && command != "object_get";
                 case "clothing": return command != "get" && command != "coordinates" && command != "accessories";
                 case "pose": return command == "rotate" || command == "reset" || command == "load_pose";
+                case "lighting": case "skybox": case "effects": case "ik":
+                case "gaze": case "attachment": case "constraint": case "transfer":
+                    return !command.StartsWith("list_", StringComparison.Ordinal) &&
+                        !command.EndsWith("_get", StringComparison.Ordinal) &&
+                        command != "get_light" && command != "constraint_list";
                 case "face": return command == "set";
                 case "character_animation": return command != "list" && command != "get" && command != "status";
                 case "mmdd": return command != "status" && command != "project_status" && command != "export_camera";
@@ -127,6 +132,14 @@ namespace KKStudioSocket.Services
                         break;
                     case "mmdd": new MmddCommandHandler(reply).Handle(input.ToString(Formatting.None)); break;
                     case "studio": new StudioCommandHandler(reply).Handle(input.ToObject<AutomationCommand>()); break;
+                    case "lighting": new LightingCommandHandler(reply).Handle(input.ToObject<LightingCommand>()); break;
+                    case "effects": new EffectsCommandHandler(reply).Handle(input.ToObject<EffectsCommand>()); break;
+                    case "ik": new IKCommandHandler(reply).Handle(input.ToObject<IKCommand>()); break;
+                    case "gaze": new IKCommandHandler(reply).Handle(input.ToObject<GazeCommand>()); break;
+                    case "attachment": new AttachmentCommandHandler(reply).Handle(input.ToObject<AttachmentCommand>()); break;
+                    case "constraint": new AttachmentCommandHandler(reply).Handle(input.ToObject<ConstraintCommand>()); break;
+                    case "transfer": new TransferCommandHandler(reply).Handle(input.ToObject<TransferCommand>()); break;
+                    case "skybox": new LightingCommandHandler(reply).Handle(input.ToObject<SkyboxCommand>()); break;
                     case "batch":
                         if (inBatch) throw new CommandException("INVALID_COMMAND", "Nested batches are not supported.");
                         new BatchCommandHandler(reply).Handle(input.ToObject<BatchCommand>(), operation);

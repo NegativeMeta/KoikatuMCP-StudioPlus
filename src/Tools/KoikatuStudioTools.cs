@@ -384,7 +384,8 @@ public static class KoikatuStudioTools
         [Description("Light range (0.1-100 for point lights, 0.5-100 for spot lights)")] float? range = null,
         [Description("Spot light angle in degrees (1-179)")] float? spotAngle = null,
         [Description("Enable/disable light (optional)")] bool? enable = null,
-        [Description("Light RGB or RGBA components in [0, 1]")] float[]? color = null)
+        [Description("Light RGB or RGBA components in [0, 1]")] float[]? color = null,
+        bool? shadow = null, bool? drawTarget = null)
     {
         try
         {
@@ -397,7 +398,9 @@ public static class KoikatuStudioTools
                 range = range,
                 spotAngle = spotAngle,
                 enable = enable,
-                color = color
+                color = color,
+                shadow = shadow,
+                drawTarget = drawTarget
             };
 
             var response = await webSocketService.SendRequestAsync<UpdateCommand, SuccessResponse>(request);

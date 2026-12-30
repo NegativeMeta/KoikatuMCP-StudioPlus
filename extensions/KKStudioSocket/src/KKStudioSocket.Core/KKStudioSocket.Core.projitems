@@ -12,6 +12,15 @@
     <Compile Include="$(MSBuildThisFileDirectory)AssemblyInfo.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)KKStudioSocketPlugin.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\BaseCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\TransferCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\PoseTransferService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\AttachmentCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Integrations\NodesConstraintsAdapter.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\IKCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\LookAtService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\SceneEditHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\LightingCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\EffectsCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\PingCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\TreeCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\UpdateCommandHandler.cs" />

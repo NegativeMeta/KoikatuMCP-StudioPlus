@@ -28,6 +28,12 @@ namespace KKStudioSocket.Commands
                     SendFailure(new CommandException("INVALID_COLOR", "Supply three or four finite color components in [0, 1]."));
                     return;
                 }
+                if (command == "light" && new[] { cmd.intensity, cmd.range, cmd.spotAngle }
+                    .Any(value => value.HasValue && !Services.TransformResolver.Finite(value.Value)))
+                {
+                    SendFailure(new CommandException("INVALID_ARGUMENT", "Light settings must be finite."));
+                    return;
+                }
                 if (command == "color" && cmd.alpha.HasValue &&
                     (!Services.TransformResolver.Finite(cmd.alpha.Value) || cmd.alpha < 0 || cmd.alpha > 1))
                 {
@@ -351,6 +357,17 @@ namespace KKStudioSocket.Commands
                     {
                         KKStudioSocketPlugin.Logger.LogWarning($"Spot angle can only be set for spot lights. Light ID {cmd.id} is {ociLight.lightType}");
                     }
+                }
+
+                if (cmd.shadow.HasValue)
+                {
+                    ociLight.SetShadow(cmd.shadow.Value, true);
+                    updated = true;
+                }
+                if (cmd.drawTarget.HasValue)
+                {
+                    ociLight.SetDrawTarget(cmd.drawTarget.Value, true);
+                    updated = true;
                 }
 
                 // Update enable state if provided

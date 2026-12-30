@@ -69,8 +69,11 @@ namespace KKStudioSocket.Services
             }
         }
 
+        internal static Action SceneChanged { get; set; }
+
         public static int BumpSceneRevision()
         {
+            SceneChanged?.Invoke();
             lock (Sync)
             {
                 _mutationRevision++;

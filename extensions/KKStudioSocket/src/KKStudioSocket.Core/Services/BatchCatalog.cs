@@ -120,7 +120,41 @@ namespace KKStudioSocket.Services
             { "add_camera", new Route(typeof(AddCommand), "add", "camera", "name") },
             { "update_color", new Route(typeof(UpdateCommand), "update", "color", "objectId color? colorIndex? alpha?") },
             { "update_visibility", new Route(typeof(UpdateCommand), "update", "visibility", "objectId visible") },
-            { "update_light", new Route(typeof(UpdateCommand), "update", "light", "objectId intensity? range? spotAngle? enable? color?") },
+            { "update_light", new Route(typeof(UpdateCommand), "update", "light", "objectId intensity? range? spotAngle? enable? color? shadow? drawTarget?") },
+            { "list_light_types", new Route(typeof(LightingCommand), "lighting", "list_light_types", "") },
+            { "get_light", new Route(typeof(LightingCommand), "lighting", "get_light", "objectId") },
+            { "light_aim_at", new Route(typeof(LightingCommand), "lighting", "light_aim_at", "lightId target") },
+            { "lighting_get", new Route(typeof(LightingCommand), "lighting", "lighting_get", "") },
+            { "character_light_set", new Route(typeof(LightingCommand), "lighting", "character_light_set", "color? intensity? rotation? shadow?") },
+            { "map_lighting_set", new Route(typeof(LightingCommand), "lighting", "map_lighting_set", "sunType? mapLightType?") },
+            { "list_map_lighting_presets", new Route(typeof(LightingCommand), "lighting", "list_map_lighting_presets", "") },
+            { "list_backgrounds", new Route(typeof(LightingCommand), "lighting", "list_backgrounds", "") },
+            { "set_background", new Route(typeof(LightingCommand), "lighting", "set_background", "fileName? visible?") },
+            { "set_frame", new Route(typeof(LightingCommand), "lighting", "set_frame", "fileName? visible?") },
+            { "lighting_apply_preset", new Route(typeof(LightingCommand), "lighting", "lighting_apply_preset", "preset") },
+            { "effects_get", new Route(typeof(EffectsCommand), "effects", "effects_get", "") },
+            { "effects_set", new Route(typeof(EffectsCommand), "effects", "effects_set", "bloom? fog? dof? ambientOcclusion? vignette? sunShafts? colorCorrection?") },
+            { "camera_focus", new Route(typeof(EffectsCommand), "effects", "camera_focus", "target aperture? focalSize? follow=false") },
+            { "kinematics_get", new Route(typeof(IKCommand), "ik", "kinematics_get", "characterId") },
+            { "kinematics_set", new Route(typeof(IKCommand), "ik", "kinematics_set", "characterId mode") },
+            { "list_ik_targets", new Route(typeof(IKCommand), "ik", "list_ik_targets", "characterId") },
+            { "set_ik_target", new Route(typeof(IKCommand), "ik", "set_ik_target", "characterId target position? rotation? space=world enabled?") },
+            { "list_hand_poses", new Route(typeof(IKCommand), "ik", "list_hand_poses", "") },
+            { "set_hand_pose", new Route(typeof(IKCommand), "ik", "set_hand_pose", "characterId side poseId") },
+            { "look_at", new Route(typeof(GazeCommand), "gaze", "look_at", "characterId target mode=both follow=false") },
+            { "look_at_reset", new Route(typeof(GazeCommand), "gaze", "look_at_reset", "characterId") },
+            { "list_attachment_points", new Route(typeof(AttachmentCommand), "attachment", "list_attachment_points", "characterId") },
+            { "attach_to_bone", new Route(typeof(AttachmentCommand), "attachment", "attach_to_bone", "objectId characterId bone keepWorld=true localPosition? localRotation?") },
+            { "constraint_create", new Route(typeof(ConstraintCommand), "constraint", "constraint_create", "source target position=true rotation=true scale=false keepOffset=true") },
+            { "constraint_list", new Route(typeof(ConstraintCommand), "constraint", "constraint_list", "") },
+            { "constraint_delete", new Route(typeof(ConstraintCommand), "constraint", "constraint_delete", "constraintId") },
+            { "duplicate_object", new Route(typeof(TransferCommand), "transfer", "duplicate_object", "objectId count=1 offset? includeChildren=true") },
+            { "rename_object", new Route(typeof(TransferCommand), "transfer", "rename_object", "objectId name") },
+            { "copy_transform", new Route(typeof(TransferCommand), "transfer", "copy_transform", "sourceId targetIds position=true rotation=true scale=true space=local") },
+            { "copy_pose", new Route(typeof(TransferCommand), "transfer", "copy_pose", "sourceCharacterId targetCharacterIds includeFK=true includeIK=true includeHands=true includeExpression=false") },
+            { "mirror_pose", new Route(typeof(TransferCommand), "transfer", "mirror_pose", "characterId direction=swap") },
+            { "skybox_get", new Route(typeof(SkyboxCommand), "skybox", "skybox_get", "") },
+            { "skybox_set", new Route(typeof(SkyboxCommand), "skybox", "skybox_set", "preset? rotation? exposure?") },
             { "delete", new Route(typeof(DeleteCommand), "delete", "", "objectId") },
         };
 
@@ -160,7 +194,8 @@ namespace KKStudioSocket.Services
                     if (parts.Length == 1) throw new CommandException("INVALID_ARGUMENT", "Missing " + name);
                     value = expected == typeof(string) ? new JValue(parts[1]) : JToken.Parse(parts[1]);
                 }
-                result[wire] = Resolve(value, expected, name, refs, dryRun);
+                result[wire] = Resolve(value, expected, name, refs, dryRun,
+                    op.tool == "character_light_set" && name == "rotation" ? 2 : 3);
             }
             if (extra.Count != 0) throw new CommandException("INVALID_ARGUMENT", "Unknown argument: " + extra.First());
             if (op.tool == "update_transform" && result["pos"] == null && result["rot"] == null && result["scale"] == null)
@@ -177,6 +212,15 @@ namespace KKStudioSocket.Services
                 if (value != null && !(dryRun && value.StartsWith("$")) && !options.Contains(value))
                     throw new CommandException("INVALID_ARGUMENT", "Invalid " + name + " for " + tool);
             };
+            if (tool == "duplicate_object" && request["count"].Type == JTokenType.Integer &&
+                ((int)request["count"] < 1 || (int)request["count"] > 20))
+                throw new CommandException("INVALID_ARGUMENT", "count must be 1-20.");
+            if (tool == "kinematics_set") choice("mode", new[] { "animation", "fk", "ik", "fkik" });
+            if (tool == "set_hand_pose") choice("side", new[] { "left", "right" });
+            if (tool == "look_at") choice("mode", new[] { "eyes", "neck", "both" });
+            if (tool == "lighting_apply_preset") choice("preset", new[] { "portrait", "studio", "sunset", "night" });
+            if (tool == "mirror_pose") choice("direction", new[] { "left_to_right", "right_to_left", "swap" });
+            if (tool == "copy_transform" || tool == "set_ik_target") choice("space", new[] { "world", "local" });
             if (tool == "save_scene")
                 choice("animationPolicy", new[] { "reject", "commit_builtin", "restore", "preserve_mmdd", "bake_pose" });
             if (tool == "character_animation_control") choice("mode", new[] { "builtin", "restore" });
@@ -201,7 +245,7 @@ namespace KKStudioSocket.Services
                 TransformResolver.Find((int)request["id"]);
         }
 
-        private static JToken Resolve(JToken value, Type expected, string name, IDictionary<string, JObject> refs, bool dryRun)
+        private static JToken Resolve(JToken value, Type expected, string name, IDictionary<string, JObject> refs, bool dryRun, int length = 3)
         {
             if (value.Type == JTokenType.String && ((string)value).StartsWith("$"))
             {
@@ -223,17 +267,19 @@ namespace KKStudioSocket.Services
             expected = Nullable.GetUnderlyingType(expected) ?? expected;
             if (expected.IsArray && value is JArray items)
             {
-                if (expected == typeof(float[]) && items.Count != 3 && !(name == "color" && items.Count == 4))
+                if (expected == typeof(float[]) && items.Count != length &&
+                    !((name == "color" || name == "thresholdColor") && items.Count == 4))
                     throw new CommandException("INVALID_ARGUMENT", "Invalid vector length for " + name);
                 return new JArray(items.Select(item => Resolve(item, expected.GetElementType(), name, refs, dryRun)));
             }
-            if (expected == typeof(TargetRef) && value is JObject target && target["objectId"] != null)
+            if (value is JObject target && ((expected == typeof(TargetRef) && target["objectId"] != null) ||
+                (expected.Namespace == typeof(EffectsCommand).Namespace && expected.Name.EndsWith("Settings", StringComparison.Ordinal))))
             {
                 var resolved = new JObject();
                 foreach (var property in target.Properties())
                 {
-                    var type = typeof(TargetRef).GetProperty(property.Name)?.PropertyType;
-                    if (type == null) throw new CommandException("INVALID_ARGUMENT", "Unknown target field: " + property.Name);
+                    var type = expected.GetProperty(property.Name)?.PropertyType;
+                    if (type == null) throw new CommandException("INVALID_ARGUMENT", "Unknown " + name + " field: " + property.Name);
                     resolved[property.Name] = Resolve(property.Value, type, property.Name, refs, dryRun);
                 }
                 return resolved;

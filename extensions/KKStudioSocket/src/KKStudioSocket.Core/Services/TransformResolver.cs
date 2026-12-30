@@ -41,12 +41,17 @@ namespace KKStudioSocket.Services
             return root;
         }
 
-        internal static Vector3 Resolve(TargetRef target)
+        internal static Transform Target(TargetRef target)
         {
             if (target == null)
-                throw new CommandException("INVALID_ARGUMENT", "Both from and to are required.");
-            var transform = target.bone == null ? Root(Find(target.objectId))
+                throw new CommandException("INVALID_ARGUMENT", "A target reference is required.");
+            return target.bone == null ? Root(Find(target.objectId))
                 : new CharacterBones(target.objectId).Require(target.bone);
+        }
+
+        internal static Vector3 Resolve(TargetRef target)
+        {
+            var transform = Target(target);
             return target.offset == null ? transform.position : transform.TransformPoint(Vector(target.offset, "offset"));
         }
 

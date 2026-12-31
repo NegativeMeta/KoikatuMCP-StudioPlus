@@ -49,12 +49,23 @@ namespace KKStudioSocket
             {
                 Logger.LogWarning($"Could not subscribe to KKAPI SceneLoad: {ex.Message}");
             }
+
+            _quitting = false;
+            try
+            {
+                KKAPI.KoikatuAPI.Quitting += OnGameQuitting;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"Could not subscribe to KKAPI Quitting: {ex.Message}");
+            }
         }
 
         private void OnExternalSceneLoad(object sender, KKAPI.Studio.SaveLoad.SceneLoadEventArgs args)
         {
             try
             {
+                if (_quitting) return;
                 if (StudioOperationCoordinator.IsBusy) return;
                 var revision = StudioOperationCoordinator.BumpSceneRevision();
                 Logger.LogInfo($"Studio scene changed outside MCP ({(args != null ? args.Operation.ToString() : "unknown")}); sceneRevision -> {revision}");
@@ -67,24 +78,35 @@ namespace KKStudioSocket
 
         private static void ClearSceneBindings()
         {
-            // An optional integration must never prevent scene revision advancement.
-            Integrations.NodesConstraintsAdapter.ClearIds();
-            CharacterMovementService.Clear();
-            CharacterPhysicsService.Clear();
-            Integrations.TimelineAdapter.Clear();
-            FollowCommandHandler.Clear();
-            CameraPathService.Clear();
-            try { LookAtService.Tick(true); }
-            catch (Exception ex) { Logger.LogWarning(ex); }
-            try { EffectsCommandHandler.ResetFocus(); }
-            catch (Exception ex) { Logger.LogWarning(ex); }
-            try { LightingCommandHandler.RestoreSkybox(); }
-            catch (Exception ex) { Logger.LogWarning(ex); }
+            // An optional integration must never prevent scene revision advancement or shutdown:
+            // this also runs from OnDestroy, when the scene graph may already be partially torn down.
+            SafeClear("NodesConstraints", Integrations.NodesConstraintsAdapter.ClearIds);
+            SafeClear("CharacterMovement", CharacterMovementService.Clear);
+            SafeClear("CharacterPhysics", CharacterPhysicsService.Clear);
+            SafeClear("Timeline", Integrations.TimelineAdapter.Clear);
+            SafeClear("Follow", FollowCommandHandler.Clear);
+            SafeClear("CameraPath", CameraPathService.Clear);
+            SafeClear("LookAt", () => LookAtService.Tick(true));
+            SafeClear("Focus", EffectsCommandHandler.ResetFocus);
+            SafeClear("Skybox", LightingCommandHandler.RestoreSkybox);
+        }
+
+        private static void SafeClear(string name, Action action)
+        {
+            try
+            {
+                action?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                try { Logger?.LogWarning($"ClearSceneBindings/{name} failed: {ex.GetType().Name}: {ex.Message}"); }
+                catch { }
+            }
         }
 
         private void LateUpdate()
         {
-            if (_studio == null || StudioOperationCoordinator.IsBusy) return;
+            if (_quitting || _studio == null || StudioOperationCoordinator.IsBusy) return;
             Integrations.TimelineAdapter.Tick();
             CharacterMovementService.Tick();
             FollowCommandHandler.Tick();
@@ -95,6 +117,7 @@ namespace KKStudioSocket
 
         private void Update()
         {
+            if (_quitting) return;
             VideoCommandHandler.Tick();
             if (KKAPI.KoikatuAPI.GetCurrentGameMode() == GameMode.Studio)
             {
@@ -152,22 +175,85 @@ namespace KKStudioSocket
             }
         }
 
-        private void OnDestroy()
+        private void OnGameQuitting(object sender, EventArgs args)
         {
-            StudioOperationCoordinator.SceneChanged = null;
-            ClearSceneBindings();
-            Instance = null;
-            if (KKAPI.KoikatuAPI.GetCurrentGameMode() == GameMode.Studio && this._studio != null)
-            {
-                _webSocketServer?.Stop();
-                Logger.LogInfo("WebSocket server stopped");
-            }
+            // KKAPI fires this only once the game is really leaving (Manager.Scene.GameExit),
+            // not on the "cancel quit" that CharaStudio uses to show its exit confirmation.
+            BeginShutdown();
         }
 
-        internal static void EnqueueMainThreadAction(Action action)
+        private void BeginShutdown()
         {
             lock (_actionQueue)
             {
+                if (_quitting) return;
+                _quitting = true;
+                _actionQueue.Clear();
+            }
+
+            var server = _webSocketServer;
+            _webSocketServer = null;
+            if (server == null) return;
+
+            // Do not call WebSocketServer.Stop() on the main thread while quitting: it joins its
+            // receive thread (bounded at 5 s) and tears down TcpListener + services, and a worker
+            // stuck inside a service callback can stall that teardown. A thread-pool item is a
+            // background thread, so an unfinished stop can never block process exit.
+            try
+            {
+                if (!System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try { server.Stop(); }
+                    catch (Exception ex) { try { System.Diagnostics.Debug.WriteLine(ex); } catch { } }
+                }))
+                {
+                    _webSocketServer = server;
+                    try { Logger?.LogWarning("WebSocket shutdown could not be queued."); } catch { }
+                }
+                else
+                {
+                    try { Logger?.LogInfo("WebSocket server shutdown queued"); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                _webSocketServer = server;
+                try { Logger?.LogWarning("WebSocket shutdown failed to start: " + ex.Message); } catch { }
+            }
+        }
+
+        private void OnDestroy()
+        {
+            bool gameQuitting = _quitting || KKAPI.KoikatuAPI.IsQuitting;
+
+            BeginShutdown();
+
+            try { KKAPI.KoikatuAPI.Quitting -= OnGameQuitting; } catch { }
+            try { KKAPI.Studio.SaveLoad.StudioSaveLoadApi.SceneLoad -= OnExternalSceneLoad; } catch { }
+
+            try { StudioOperationCoordinator.SceneChanged = null; } catch { }
+
+            // During final application exit the scene graph is already being torn down: touching
+            // lighting/skybox/focus/character services there is pointless and only risks blocking.
+            if (!gameQuitting)
+            {
+                try { ClearSceneBindings(); } catch { }
+            }
+
+            _studio = null;
+            Instance = null;
+        }
+
+        private static volatile bool _quitting;
+
+        internal static bool IsShuttingDown => _quitting;
+
+        internal static void EnqueueMainThreadAction(Action action)
+        {
+            if (action == null) return;
+            lock (_actionQueue)
+            {
+                if (_quitting) return;
                 _actionQueue.Enqueue(action);
             }
         }
@@ -194,16 +280,19 @@ namespace KKStudioSocket
 
         protected override void OnOpen()
         {
+            if (KKStudioSocketPlugin.IsShuttingDown) return;
             KKStudioSocketPlugin.Logger.LogInfo("Client connected");
         }
 
         protected override void OnClose(CloseEventArgs e)
         {
+            if (KKStudioSocketPlugin.IsShuttingDown) return;
             KKStudioSocketPlugin.Logger.LogInfo($"Client disconnected (Code: {e.Code}, Reason: {e.Reason})");
         }
 
         protected override void OnError(ErrorEventArgs e)
         {
+            if (KKStudioSocketPlugin.IsShuttingDown) return;
             KKStudioSocketPlugin.Logger.LogError($"WebSocket error: {e.Message}");
         }
     }

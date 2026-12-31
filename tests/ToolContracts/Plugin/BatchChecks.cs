@@ -38,8 +38,10 @@ namespace KKStudioSocket
         internal void LogWarning(Exception ex) => Console.WriteLine(ex.Message);
         internal static void EnqueueMainThreadAction(Action action) => action();
         internal static Action OnFrame;
+        internal static IEnumerator Pending;
         internal void StartCoroutine(IEnumerator routine)
         {
+            if (OperationRegistry.Current?.Name == "render_sequence") { Pending = routine; return; }
             int frames = 0;
             while (routine.MoveNext())
             {
@@ -193,7 +195,7 @@ public static class BatchChecks
         var routes = (IDictionary)typeof(BatchCatalog).GetField("Routes", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
         var excluded = new[] { "screenshot", "capture_frame", "batch_execute", "operation_status", "operation_cancel", "wait_for_idle",
             "capture_at_time", "timeline_play", "mmdd_load_motion", "mmdd_load_morph", "mmdd_load_audio", "video_export", "video_status", "video_cancel", "audio_play",
-            "scene_restore_checkpoint", "scene_template_list", "scene_template_save", "scene_template_apply" };
+            "render_sequence", "scene_restore_checkpoint", "scene_template_list", "scene_template_save", "scene_template_apply" };
         if (!new HashSet<string>(routes.Keys.Cast<string>()).SetEquals(toolNames.Except(excluded)))
             throw new Exception("Batch catalog and MCP inventory differ.");
 
@@ -251,6 +253,7 @@ public static class BatchChecks
             throw new Exception("Nested reference failed.");
         CheckDirectionRoutes(refs);
         FinishingChecks.Check(refs);
+        AutomationChecks.Check(refs);
         StudioEditChecks.Check();
         AnimationChecks.Check();
         Console.WriteLine("Batch catalog, 50-step recovery, dry run, references, cancellation and revisions passed.");

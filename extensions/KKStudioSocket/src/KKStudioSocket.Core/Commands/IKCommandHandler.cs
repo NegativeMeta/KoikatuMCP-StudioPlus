@@ -48,7 +48,7 @@ namespace KKStudioSocket.Commands
             }
         });
 
-        private object SetMode(OCIChar actor, string mode)
+        internal object SetMode(OCIChar actor, string mode)
         {
             if (actor.finalIK == null || actor.ikCtrl == null || actor.fkCtrl == null) throw Missing("Character kinematics");
             if (mode == "fkik" && !FKIKAdapter.Available()) throw Missing("KK_FKIK.EnableFKIK(OCIChar)");
@@ -89,7 +89,7 @@ namespace KKStudioSocket.Commands
                 local = new { position = XYZ(ik.targetInfo.changeAmount.pos), rotation = XYZ(ik.targetInfo.changeAmount.rot) } };
         }
 
-        private object SetTarget(OCIChar actor, IKCommand cmd)
+        internal object SetTarget(OCIChar actor, IKCommand cmd)
         {
             if (!actor.oiCharInfo.enableIK) throw new CommandException("IK_DISABLED", "Select ik or fkik first.");
             if (cmd.target == null || !Targets(actor).TryGetValue(cmd.target, out var ik))

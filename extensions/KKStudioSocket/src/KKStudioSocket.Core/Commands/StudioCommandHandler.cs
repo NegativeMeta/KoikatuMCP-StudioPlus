@@ -189,6 +189,9 @@ namespace KKStudioSocket.Commands
                 pluginVersion = KKStudioSocketPlugin.Version, cmd.mcpVersion, integrations, scanError,
                 native = new {
                     cameraFollow = Studio.Studio.Instance.cameraCtrl != null, soundSourceCreate = false,
+                    cameraPaths = Studio.Studio.Instance.cameraCtrl != null && Studio.Studio.Instance.cameraSelector != null,
+                    pngCapture = Studio.Studio.Instance.gameScreenShot != null,
+                    sceneMetadata = "KKEx v3",
                     itemAudio = typeof(OCIItem).GetField("seComponent") != null,
                     characterLight = Studio.Studio.Instance.cameraLightCtrl != null,
                     sunVariants = Studio.Map.Instance?.isSunLightInfo == true,

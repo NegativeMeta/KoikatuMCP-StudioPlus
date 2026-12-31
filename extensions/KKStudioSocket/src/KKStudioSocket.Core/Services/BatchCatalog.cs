@@ -208,6 +208,18 @@ namespace KKStudioSocket.Services
             { "mirror_pose", new Route(typeof(TransferCommand), "transfer", "mirror_pose", "characterId direction=swap") },
             { "skybox_get", new Route(typeof(SkyboxCommand), "skybox", "skybox_get", "") },
             { "skybox_set", new Route(typeof(SkyboxCommand), "skybox", "skybox_set", "preset? rotation? exposure?") },
+            { "camera_shot_reverse_shot", new Route(typeof(CinemaCommand), "cinema", "camera_shot_reverse_shot", "actorA actorB options?") },
+            { "camera_path_create", new Route(typeof(CinemaCommand), "cinema", "camera_path_create", "points duration easing? lookAt? fov? loop? cameraName?") },
+            { "camera_path_play", new Route(typeof(CinemaCommand), "cinema", "camera_path_play", "pathId? speed?") },
+            { "camera_path_stop", new Route(typeof(CinemaCommand), "cinema", "camera_path_stop", "") },
+            { "camera_path_status", new Route(typeof(CinemaCommand), "cinema", "camera_path_status", "") },
+            { "camera_path_delete", new Route(typeof(CinemaCommand), "cinema", "camera_path_delete", "pathId?") },
+            { "snap_to_ground", new Route(typeof(StagingCommand), "staging", "snap_to_ground", "objectId offset? maxDistance? dryRun?") },
+            { "arrange_characters", new Route(typeof(StagingCommand), "staging", "arrange_characters", "ids layout=line spacing? radius? center? rotation? faceCenter?") },
+            { "character_sit", new Route(typeof(StagingCommand), "staging", "character_sit", "characterId seat") },
+            { "scene_validate", new Route(typeof(StagingCommand), "staging", "scene_validate", "checks?") },
+            { "scene_dependencies", new Route(typeof(StagingCommand), "staging", "scene_dependencies", "fileName") },
+            { "character_navigate", new Route(typeof(NavigationCommand), "navigation", "character_navigate", "characterId destination options?") },
             { "delete", new Route(typeof(DeleteCommand), "delete", "", "objectId") },
         };
 
@@ -277,6 +289,17 @@ namespace KKStudioSocket.Services
                 range("limit", 1, 200);
                 range("offset", 0, int.MaxValue);
             }
+            if (tool == "camera_path_create")
+            {
+                choice("easing", new[] { "linear", "cubic", "easeInOut" });
+                if ((request["points"] is JArray points && (points.Count < 2 || points.Count > 256)) ||
+                    (request["duration"].Type != JTokenType.String && (float)request["duration"] <= 0))
+                    throw new CommandException("INVALID_ARGUMENT", "Use 2-256 path points and a positive duration.");
+            }
+            if (tool == "character_sit" && request["seat"] is JObject seat &&
+                (seat["position"] != null) == (seat["objectId"] != null))
+                throw new CommandException("INVALID_ARGUMENT", "Choose a seat object or position.");
+            if (tool == "arrange_characters") choice("layout", new[] { "line", "arc", "semicircle", "circle", "triangle", "grid" });
             if (tool == "physics_settle") range("frames", 1, 300);
             if (tool == "undo" || tool == "redo") range("steps", 1, 100);
             if (tool.StartsWith("accessory_", StringComparison.Ordinal))
@@ -350,6 +373,12 @@ namespace KKStudioSocket.Services
                     !((name == "color" || name == "thresholdColor" || name == "emissionColor" || name == "lineColor") && items.Count == 4))
                     throw new CommandException("INVALID_ARGUMENT", "Invalid vector length for " + name);
                 return new JArray(items.Select(item => Resolve(item, expected.GetElementType(), name, refs, dryRun)));
+            }
+            if (expected == typeof(object) && name == "points")
+            {
+                if (value is JObject point && point.Count == 1 && point["position"] != null)
+                    return new JObject { ["position"] = Resolve(point["position"], typeof(float[]), "position", refs, dryRun) };
+                return Resolve(value, typeof(float[]), "points", refs, dryRun);
             }
             if (expected == typeof(object) && name == "value")
                 return Resolve(value, value is JArray ? typeof(float[]) : typeof(float), name, refs, dryRun, value is JArray v && v.Count == 4 ? 4 : 3);

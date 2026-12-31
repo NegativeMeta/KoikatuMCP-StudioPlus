@@ -522,7 +522,7 @@ namespace KKStudioSocket.Commands
 
         #region helpers
 
-        private class FkBoneRef
+        internal class FkBoneRef
         {
             public Transform transform;
             public Studio.ChangeAmount changeAmount;
@@ -534,7 +534,7 @@ namespace KKStudioSocket.Commands
         private static System.Reflection.FieldInfo _fkListField;
         private static bool _fkListFieldResolved;
 
-        private static Dictionary<string, FkBoneRef> GetFkTargets(Studio.OCIChar oci)
+        internal static Dictionary<string, FkBoneRef> GetFkTargets(Studio.OCIChar oci)
         {
             var map = new Dictionary<string, FkBoneRef>(StringComparer.OrdinalIgnoreCase);
             try
@@ -707,7 +707,7 @@ namespace KKStudioSocket.Commands
             return (float)Math.Round(v, 3);
         }
 
-        private static string GetPoseDirectory()
+        internal static string GetPoseDirectory()
         {
             var dir = UserData.Create("studio/pose");
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);

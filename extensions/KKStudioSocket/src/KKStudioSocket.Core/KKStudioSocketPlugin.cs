@@ -17,7 +17,7 @@ namespace KKStudioSocket
     {
         public const string GUID = "KKStudioSocket";
         public const string Name = "KKStudioSocket";
-        public const string Version = "1.7.0";
+        public const string Version = "1.8.0";
 
         public static KKStudioSocketPlugin Instance { get; private set; }
 
@@ -73,6 +73,7 @@ namespace KKStudioSocket
             CharacterPhysicsService.Clear();
             Integrations.TimelineAdapter.Clear();
             FollowCommandHandler.Clear();
+            CameraPathService.Clear();
             try { LookAtService.Tick(true); }
             catch (Exception ex) { Logger.LogWarning(ex); }
             try { EffectsCommandHandler.ResetFocus(); }
@@ -87,6 +88,7 @@ namespace KKStudioSocket
             Integrations.TimelineAdapter.Tick();
             CharacterMovementService.Tick();
             FollowCommandHandler.Tick();
+            CameraPathService.Tick();
             LookAtService.Tick(false);
             EffectsCommandHandler.UpdateFocus();
         }

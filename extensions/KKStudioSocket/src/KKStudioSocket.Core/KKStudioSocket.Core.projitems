@@ -72,6 +72,17 @@
     <Compile Include="$(MSBuildThisFileDirectory)Services\FrameSynchronizationService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Commands\VideoCommandHandler.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Integrations\VideoExportAdapter.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\CinemaCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\StagingCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\SequenceCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Commands\NavigationCommandHandler.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\CameraPathService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\SeatingService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\SceneValidationService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\SceneDependencyService.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\SceneMetadata.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\GridPlanner.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\CinemaGeometry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Requests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Responses.cs" />
   </ItemGroup>

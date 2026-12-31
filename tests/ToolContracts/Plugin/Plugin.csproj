@@ -13,6 +13,10 @@
     <Compile Include="$(Core)/Services/CharacterPhysicsService.cs" />
     <Compile Include="$(Core)/Services/NativeEdit.cs" />
     <Compile Include="$(Core)/Commands/VideoCommandHandler.cs" />
+    <Compile Include="$(Core)/Commands/SequenceCommandHandler.cs" />
+    <Compile Include="$(Core)/Services/GridPlanner.cs" />
+    <Compile Include="$(Core)/Services/CinemaGeometry.cs" />
+    <Compile Include="$(Core)/Services/SceneMetadata.cs" />
     <Compile Include="$(Core)/Services/BatchCatalog.cs" />
     <Compile Include="$(Core)/Services/AnimationSessionService.cs" />
     <Compile Include="$(Core)/Services/OperationRegistry.cs" />

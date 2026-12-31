@@ -633,7 +633,7 @@ namespace KKStudioSocket.Commands
             return Path.GetFullPath(dir);
         }
 
-        private static bool TryResolveScenePath(string requested, bool forSave, out string normalizedName, out string fullPath, out string errorCode, out string error)
+        internal static bool TryResolveScenePath(string requested, bool forSave, out string normalizedName, out string fullPath, out string errorCode, out string error)
         {
             normalizedName = null;
             fullPath = null;
@@ -766,7 +766,7 @@ namespace KKStudioSocket.Commands
         /// Structural validation before loading: PNG signature, complete chunk chain up to IEND,
         /// appended Studio payload containing the 【KStudio】 marker.
         /// </summary>
-        private static bool TryValidateSceneFile(string path, out string code, out string message)
+        internal static bool TryValidateSceneFile(string path, out string code, out string message)
         {
             code = null;
             message = null;

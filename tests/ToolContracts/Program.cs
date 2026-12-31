@@ -33,8 +33,8 @@ var legacy = """
     screenshot
     """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 var missing = legacy.Except(tools.Keys).ToArray();
-if (missing.Length != 0 || tools.Count != 188)
-    throw new Exception($"Expected 188 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
+if (missing.Length != 0 || tools.Count != 201)
+    throw new Exception($"Expected 201 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
 
 void Check(string tool, string parameters, string required = "")
 {
@@ -106,6 +106,19 @@ Check("mmdd_remove_motion", "characterId", "characterId");
 Check("mmdd_set_range", "startFrame endFrame", "startFrame endFrame");
 Check("mmdd_load_audio", "path", "path");
 Check("video_export", "outputPath source start end fps width height", "outputPath source start end fps width height");
+Check("camera_shot_reverse_shot", "actorA actorB options", "actorA actorB");
+Check("camera_path_create", "points duration easing lookAt fov loop cameraName", "points duration");
+Check("camera_path_play", "pathId speed");
+Check("camera_path_stop", "");
+Check("camera_path_status", "");
+Check("camera_path_delete", "pathId");
+Check("snap_to_ground", "objectId offset maxDistance dryRun", "objectId");
+Check("arrange_characters", "ids layout spacing radius center rotation faceCenter", "ids");
+Check("character_sit", "characterId seat", "characterId seat");
+Check("scene_validate", "checks");
+Check("render_sequence", "outputDir start end fps width height source prefix expectedSceneRevision", "outputDir start end fps");
+Check("scene_dependencies", "fileName", "fileName");
+Check("character_navigate", "characterId destination options", "characterId destination");
 Check("video_status", "");
 Check("video_cancel", "");
 Check("audio_catalog", "");
@@ -187,6 +200,17 @@ Check("operation_cancel", "operationId", "operationId");
 Check("wait_for_idle", "timeoutMs");
 
 JsonElement Default(string tool, string field) => tools[tool].GetProperty("properties").GetProperty(field).GetProperty("default");
+if (Default("arrange_characters", "layout").GetString() != "line" ||
+    Default("render_sequence", "source").GetString() != "timeline")
+    throw new Exception("Unexpected staging defaults.");
+var cinema = JsonSerializer.SerializeToElement(new CinemaCommand {
+    type = "cinema", command = "camera_path_create", duration = 1,
+    points = [new[] { 0, 1, 2 }, new { position = new[] { 4, 5, 6 } }],
+    lookAt = new TargetRef { objectId = 0, bone = "head" }
+}, new JsonSerializerOptions { IncludeFields = true });
+if (cinema.GetProperty("points")[1].GetProperty("position")[2].GetInt32() != 6 ||
+    cinema.GetProperty("lookAt").GetProperty("objectId").GetInt32() != 0)
+    throw new Exception("Lost a mixed path point or zero object ID.");
 if (Default("list_character_cards", "limit").GetInt32() != 50 ||
     Default("accessory_catalog", "offset").GetInt32() != 0 ||
     !Default("character_replace", "preserveTransform").GetBoolean() ||

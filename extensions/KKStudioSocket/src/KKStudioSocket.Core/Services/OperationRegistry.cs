@@ -17,6 +17,8 @@ namespace KKStudioSocket.Services
         internal readonly string Id = Guid.NewGuid().ToString("N");
         internal readonly string Name;
         internal bool CancelRequested { get; private set; }
+        internal object Progress;
+        private bool Cancellable => Current == this && (Name == "batch" || Name == "video_export" || Name == "render_sequence");
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         private string _status = "running";
         private string _code;
@@ -40,7 +42,7 @@ namespace KKStudioSocket.Services
         internal object Report() => new
         {
             operationId = Id, name = Name, status = _status, code = _code, elapsedMs = _timer.ElapsedMilliseconds,
-            cancelRequested = CancelRequested, cancellable = Current == this && (Name == "batch" || Name == "video_export")
+            cancelRequested = CancelRequested, cancellable = Cancellable, progress = Progress
         };
 
         internal static object Lookup(string id, bool cancel)
@@ -50,8 +52,8 @@ namespace KKStudioSocket.Services
                 if (operation.Id != id) continue;
                 if (cancel)
                 {
-                    if (operation != Current || (operation.Name != "batch" && operation.Name != "video_export"))
-                        throw new CommandException("NOT_CANCELLABLE", "Only a running batch or MCP video export can be cancelled.");
+                    if (!operation.Cancellable)
+                        throw new CommandException("NOT_CANCELLABLE", "Only running batches, video exports and PNG sequences can be cancelled.");
                     operation.CancelRequested = true;
                 }
                 return operation.Report();

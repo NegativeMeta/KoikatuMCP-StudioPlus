@@ -16,9 +16,13 @@ namespace KKStudioSocket.Services
                 var timeline = new TimelineAdapter();
                 if ((float)lastSecond > timeline.Duration)
                     throw new CommandException("INVALID_ARGUMENT", "Time exceeds Timeline duration.");
-                return seconds => timeline.Seek((float)seconds);
+                return seconds => { timeline.Seek((float)seconds); CameraPathService.Sample(seconds); };
             }
-            if (source == "mmdd") return MmddCommandHandler.PrepareSampler(lastSecond);
+            if (source == "mmdd")
+            {
+                var sample = MmddCommandHandler.PrepareSampler(lastSecond);
+                return seconds => { sample(seconds); CameraPathService.Sample(seconds); };
+            }
             throw new CommandException("INVALID_ARGUMENT", "Choose timeline or mmdd.");
         }
 

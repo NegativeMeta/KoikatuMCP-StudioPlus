@@ -103,11 +103,7 @@ namespace KKStudioSocket.Commands
 
         private void Capture(int width, int height, bool hideUI, bool transparency, bool mark)
         {
-            var shot = Studio.Studio.Instance?.gameScreenShot;
-            if (shot == null) throw new CommandException("CAPTURE_UNAVAILABLE", "GameScreenShot is not available.");
-            var png = hideUI ? shot.CreatePngScreen(width, height, transparency, mark) : ReadScreen(width, height);
-            if (png == null || png.Length == 0)
-                throw new CommandException("CAPTURE_FAILED", "Studio returned an empty image.");
+            var png = Png(width, height, hideUI, transparency, mark);
 
             Send(JsonConvert.SerializeObject(new ScreenshotSuccessResponse
             {
@@ -118,6 +114,17 @@ namespace KKStudioSocket.Commands
                     format = "png", transparency = transparency, size = png.Length
                 }
             }));
+        }
+
+        internal static byte[] Png(int width, int height, bool hideUI, bool transparency, bool mark)
+        {
+            var shot = Studio.Studio.Instance?.gameScreenShot;
+            if (shot == null) throw new CommandException("CAPTURE_UNAVAILABLE", "GameScreenShot is not available.");
+            var png = hideUI ? shot.CreatePngScreen(width, height, transparency, mark) : ReadScreen(width, height);
+            if (png == null || png.Length == 0)
+                throw new CommandException("CAPTURE_FAILED", "Studio returned an empty image.");
+
+            return png;
         }
 
         private static byte[] ReadScreen(int width, int height)

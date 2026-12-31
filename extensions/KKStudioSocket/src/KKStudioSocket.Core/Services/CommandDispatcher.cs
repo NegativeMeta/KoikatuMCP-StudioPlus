@@ -14,10 +14,17 @@ namespace KKStudioSocket.Services
             JsonConvert.SerializeObject(new { type = "error", ok = false, code, message,
                 sceneRevision = Coordinator.SceneRevision, mutationRevision = Coordinator.MutationRevision });
 
-        private static bool Mutates(string type, string command)
+        private static bool Mutates(string type, string command, JObject response)
         {
             switch (type)
             {
+                case "cinema":
+                    return command != "camera_path_status" && (command != "camera_shot_reverse_shot" ||
+                        response["data"]?["cameraIds"]?[0]?.Type == JTokenType.Integer);
+                case "staging":
+                    return command == "character_sit" || command == "arrange_characters" ||
+                        (command == "snap_to_ground" && (bool?)response["data"]?["snapped"] == true);
+                case "sequence": case "navigation": return true;
                 case "character": return command == "character_replace";
                 case "physics": return command == "physics_set" || command == "physics_reset";
                 case "material": return command == "item_material_set" || command == "material_set" || command == "material_shader_set";
@@ -56,7 +63,7 @@ namespace KKStudioSocket.Services
                 send(Error("INVALID_REQUEST", "Command type is required."));
                 return;
             }
-            var monitoring = key == "video/video_status" || key == "video/video_cancel" ||
+            var monitoring = key == "cinema/camera_path_status" || key == "video/video_status" || key == "video/video_cancel" ||
                 type == "studio" || type == "ping" || key == "character_animation/status" ||
                 key == "scene/list" || key == "clothing/get" || key == "clothing/accessories" || key == "clothing/coordinates";
             if (OperationRegistry.Current?.Name == "capture_frame" && (type == "capture_frame" || type == "screenshot"))
@@ -90,7 +97,7 @@ namespace KKStudioSocket.Services
                 bool ok = response.Value<string>("type") != "error";
                 // Native loads and third-party imports can fail after changing live state.
                 var code = response.Value<string>("code");
-                if ((ok && Mutates(type, cmd)) || response.Value<bool?>("partialMutation") == true ||
+                if ((ok && Mutates(type, cmd, response)) || response.Value<bool?>("partialMutation") == true ||
                     code == "LOAD_FAILED" || code == "SCENE_CLEAR_FAILED" || code == "MAP_CHANGE_FAILED" ||
                     code == "ANIMATION_TIMEOUT")
                     Coordinator.Mutated();
@@ -115,6 +122,10 @@ namespace KKStudioSocket.Services
             {
                 switch (type)
                 {
+                    case "cinema": new CinemaCommandHandler(reply).Handle(input.ToObject<CinemaCommand>()); break;
+                    case "staging": new StagingCommandHandler(reply).Handle(input.ToObject<StagingCommand>()); break;
+                    case "navigation": new NavigationCommandHandler(reply).Handle(input.ToObject<NavigationCommand>()); break;
+                    case "sequence": new SequenceCommandHandler(reply).Handle(input.ToObject<SequenceCommand>()); break;
                     case "character": new CharacterCommandHandler(reply).Handle(input.ToObject<CharacterCommand>()); break;
                     case "physics": new PhysicsCommandHandler(reply).Handle(input.ToObject<PhysicsCommand>()); break;
                     case "material": new MaterialCommandHandler(reply).Handle(input.ToObject<MaterialCommand>()); break;

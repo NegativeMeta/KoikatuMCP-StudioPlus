@@ -10,6 +10,101 @@ namespace KKStudioSocket.Models.Requests
     }
 
     [Serializable]
+    public class ShotSettings
+    {
+        public string? shotSize { get; set; }
+        public string? shoulder { get; set; }
+        public float? fov { get; set; }
+        public float? height { get; set; }
+        public bool? createCameras { get; set; }
+        public bool? switchCamera { get; set; }
+        public string? targetBone { get; set; }
+    }
+
+    [Serializable]
+    public class SeatSettings
+    {
+        public int? objectId { get; set; }
+        public float[]? position { get; set; }
+        public float[]? rotation { get; set; }
+        public float? height { get; set; }
+        public float[]? leftHand { get; set; }
+        public float[]? rightHand { get; set; }
+    }
+
+    [Serializable]
+    public class NavigationSettings
+    {
+        public float? speed { get; set; }
+        public float? clearance { get; set; }
+        public float? cellSize { get; set; }
+        public bool? faceDirection { get; set; }
+    }
+
+    [Serializable]
+    public class CinemaCommand : BaseCommand
+    {
+        public required string command;
+        public int? actorA;
+        public int? actorB;
+        public ShotSettings? options;
+        public object[]? points;
+        public float? duration;
+        public string? easing;
+        public TargetRef? lookAt;
+        public float? fov;
+        public bool? loop;
+        public string? cameraName;
+        public string? pathId;
+        public float? speed;
+    }
+
+    [Serializable]
+    public class StagingCommand : BaseCommand
+    {
+        public required string command;
+        public int? objectId;
+        public float? offset;
+        public float? maxDistance;
+        public bool? dryRun;
+        public int[]? ids;
+        public string? layout;
+        public float? spacing;
+        public float? radius;
+        public float[]? center;
+        public float? rotation;
+        public bool? faceCenter;
+        public int? characterId;
+        public SeatSettings? seat;
+        public string[]? checks;
+        public string? fileName;
+    }
+
+    [Serializable]
+    public class SequenceCommand : BaseCommand
+    {
+        public required string command;
+        public string? outputDir;
+        public float? start;
+        public float? end;
+        public int? fps;
+        public int? width;
+        public int? height;
+        public string? source;
+        public string? prefix;
+        public int? expectedSceneRevision;
+    }
+
+    [Serializable]
+    public class NavigationCommand : BaseCommand
+    {
+        public required string command;
+        public int? characterId;
+        public float[]? destination;
+        public NavigationSettings? options;
+    }
+
+    [Serializable]
     public class CharacterCommand : BaseCommand
     {
         public required string command;

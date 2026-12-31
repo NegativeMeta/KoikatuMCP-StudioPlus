@@ -18,9 +18,9 @@ namespace Studio
     internal class Studio
     {
         internal static Studio Instance { get; } = new Studio();
-        internal Dictionary<int, OCIChar> dicObjectCtrl = new Dictionary<int, OCIChar>();
+        internal Dictionary<int, ObjectCtrlInfo> dicObjectCtrl = new Dictionary<int, ObjectCtrlInfo>();
     }
-    internal class OCIChar
+    internal partial class OCIChar : ObjectCtrlInfo
     {
         internal OCIChar charInfo => this;
         internal bool loadEnd => true;
@@ -192,7 +192,8 @@ public static class BatchChecks
     {
         var routes = (IDictionary)typeof(BatchCatalog).GetField("Routes", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
         var excluded = new[] { "screenshot", "capture_frame", "batch_execute", "operation_status", "operation_cancel", "wait_for_idle",
-            "capture_at_time", "timeline_play", "mmdd_load_motion", "mmdd_load_morph", "mmdd_load_audio", "video_export", "video_status", "video_cancel", "audio_play" };
+            "capture_at_time", "timeline_play", "mmdd_load_motion", "mmdd_load_morph", "mmdd_load_audio", "video_export", "video_status", "video_cancel", "audio_play",
+            "scene_restore_checkpoint", "scene_template_list", "scene_template_save", "scene_template_apply" };
         if (!new HashSet<string>(routes.Keys.Cast<string>()).SetEquals(toolNames.Except(excluded)))
             throw new Exception("Batch catalog and MCP inventory differ.");
 
@@ -249,6 +250,8 @@ public static class BatchChecks
         if ((int)expression["objectId"] != 7 || (string)expression["type"] != "face")
             throw new Exception("Nested reference failed.");
         CheckDirectionRoutes(refs);
+        FinishingChecks.Check(refs);
+        StudioEditChecks.Check();
         AnimationChecks.Check();
         Console.WriteLine("Batch catalog, 50-step recovery, dry run, references, cancellation and revisions passed.");
     }

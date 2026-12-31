@@ -10,6 +10,92 @@ namespace KKStudioSocket.Models.Requests
     }
 
     [Serializable]
+    public class CharacterCommand : BaseCommand
+    {
+        public required string command;
+        public string? search;
+        public string? folder;
+        public string? sex;
+        public int? offset;
+        public int? limit;
+        public string? path;
+        public int? characterId;
+        public bool? preserveTransform;
+        public bool? preservePose;
+        public bool? preserveAnimation;
+    }
+
+    [Serializable]
+    public class PhysicsCommand : BaseCommand
+    {
+        public required string command;
+        public int? characterId;
+        public bool? hair;
+        public bool? skirt;
+        public bool? bustLeft;
+        public bool? bustRight;
+        public int[]? characterIds;
+        public int? frames;
+    }
+
+    [Serializable]
+    public class MaterialCommand : BaseCommand
+    {
+        public required string command;
+        public int? objectId;
+        public float[]? emissionColor;
+        public float? emissionPower;
+        public float[]? lineColor;
+        public float? lineWidth;
+        public string? texturePath;
+        public string? renderer;
+        public string? material;
+        public string? property;
+        public object? value;
+        public string? shader;
+    }
+
+    [Serializable]
+    public class AccessoryCommand : BaseCommand
+    {
+        public required string command;
+        public int? category;
+        public string? search;
+        public int? offset;
+        public int? limit;
+        public int? characterId;
+        public int? itemId;
+        public int? slot;
+        public string? parent;
+        public int? colorIndex;
+        public float[]? color;
+        public string? path;
+        public string? fileName;
+    }
+
+    [Serializable]
+    public class HistoryCommand : BaseCommand
+    {
+        public required string command;
+        public int? steps;
+        public string? name;
+        public string? checkpointId;
+        public string? fileName;
+        public int? expectedSceneRevision;
+        public bool? backupCurrent;
+    }
+
+    [Serializable]
+    public class TemplateCommand : BaseCommand
+    {
+        public required string command;
+        public string? name;
+        public BatchOperation[]? operations;
+        public string? template;
+        public Dictionary<string, System.Text.Json.JsonElement>? bindings;
+    }
+
+    [Serializable]
     public class RoutePoint
     {
         public required float[] position { get; set; }

@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
-using BepInEx.Bootstrap;
+using KKStudioSocket.Integrations;
 using KKStudioSocket.Models.Requests;
 using KKStudioSocket.Services;
 using Studio;
@@ -14,14 +13,6 @@ namespace KKStudioSocket.Commands
     internal sealed class IKCommandHandler : SceneEditHandler
     {
         internal IKCommandHandler(Action<string> reply) : base(reply) { }
-
-        internal static MethodInfo FKIK()
-        {
-            var plugin = Chainloader.PluginInfos.Values.FirstOrDefault(p =>
-                p.Instance != null && p.Instance.GetType().FullName == "KK_Plugins.FKIK");
-            return plugin?.Instance.GetType().GetMethod("EnableFKIK", BindingFlags.Public | BindingFlags.Static,
-                null, new[] { typeof(OCIChar) }, null);
-        }
 
         private static string Mode(OICharInfo info) =>
             info.enableIK ? (info.enableFK ? "fkik" : "ik") : (info.enableFK ? "fk" : "animation");
@@ -60,12 +51,11 @@ namespace KKStudioSocket.Commands
         private object SetMode(OCIChar actor, string mode)
         {
             if (actor.finalIK == null || actor.ikCtrl == null || actor.fkCtrl == null) throw Missing("Character kinematics");
-            var enable = mode == "fkik" ? FKIK() : null;
-            if (mode == "fkik" && enable == null) throw Missing("KK_FKIK.EnableFKIK(OCIChar)");
+            if (mode == "fkik" && !FKIKAdapter.Available()) throw Missing("KK_FKIK.EnableFKIK(OCIChar)");
             if (mode != "fkik" && mode != "fk" && mode != "ik" && mode != "animation")
                 throw Invalid("Expected animation, fk, ik or fkik.");
             Editing = true;
-            if (enable != null) enable.Invoke(null, new object[] { actor });
+            if (mode == "fkik") FKIKAdapter.Enable(actor);
             else
             {
                 // Enabling either native mode disables the other. Disable both for animation.

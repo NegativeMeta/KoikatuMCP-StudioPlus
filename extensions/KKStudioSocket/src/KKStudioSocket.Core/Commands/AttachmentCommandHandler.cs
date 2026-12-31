@@ -65,6 +65,7 @@ namespace KKStudioSocket.Commands
             {
                 case "constraint_list": return adapter.List();
                 case "constraint_create": return adapter.Create(cmd, () => Editing = true);
+                case "constraint_update": return adapter.Update(cmd, () => Editing = true);
                 case "constraint_delete": return adapter.Delete(cmd.constraintId, () => Editing = true);
                 default: throw Invalid("Unknown constraint command.");
             }

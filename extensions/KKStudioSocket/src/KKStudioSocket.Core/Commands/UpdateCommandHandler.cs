@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using KKStudioSocket.Services;
 using WebSocketSharp;
 using UnityEngine;
 using Studio;
@@ -10,7 +11,42 @@ namespace KKStudioSocket.Commands
 {
     public class UpdateCommandHandler : BaseCommandHandler
     {
-        public UpdateCommandHandler(System.Action<string> sendCallback) : base(sendCallback) { }
+        private readonly bool recordHistory;
+        public UpdateCommandHandler(System.Action<string> sendCallback) : this(sendCallback, true) { }
+        internal UpdateCommandHandler(Action<string> reply, bool recordHistory) : base(reply)
+        {
+            this.recordHistory = recordHistory;
+        }
+
+        private static Action<ObjectCtrlInfo> TransformState(ObjectCtrlInfo obj, UpdateCommand cmd)
+        {
+            var change = obj.objectInfo.changeAmount;
+            var pos = change.pos;
+            var rot = change.rot;
+            var scale = change.scale;
+            return current =>
+            {
+                var target = current.objectInfo.changeAmount;
+                if (cmd.pos?.Length >= 3) target.pos = pos;
+                if (cmd.rot?.Length >= 3) target.rot = rot;
+                if (cmd.scale?.Length >= 3) target.scale = scale;
+            };
+        }
+
+        private static Action<ObjectCtrlInfo> ColorState(OCIItem item, UpdateCommand cmd)
+        {
+            var index = cmd.colorIndex;
+            var hasColor = cmd.color != null && index >= 0 && index < item.itemInfo.color.Length;
+            var color = hasColor ? item.itemInfo.color[index] : default(Color);
+            var alpha = item.itemInfo.alpha;
+            return current =>
+            {
+                var target = (OCIItem)current;
+                if (hasColor) target.SetColor(color, index);
+                if (cmd.alpha.HasValue) target.SetAlpha(alpha);
+                target.UpdateColor();
+            };
+        }
         
         public void Handle(UpdateCommand cmd)
         {
@@ -82,6 +118,7 @@ namespace KKStudioSocket.Commands
                     return;
                 }
 
+                var before = recordHistory ? TransformState(oci, cmd) : null;
                 var changeAmount = oci.objectInfo.changeAmount;
                 bool updated = false;
 
@@ -105,6 +142,7 @@ namespace KKStudioSocket.Commands
 
                 if (updated)
                 {
+                    if (recordHistory) UndoRedoManager.Instance.Push(new NativeEdit(oci, before, TransformState(oci, cmd)));
                     KKStudioSocketPlugin.Logger.LogDebug($"Transform updated for object ID {cmd.id}: pos={changeAmount.pos}, rot={changeAmount.rot}, scale={changeAmount.scale}");
                     SendSuccessResponse($"Transform updated for object ID {cmd.id}");
                 }
@@ -145,6 +183,7 @@ namespace KKStudioSocket.Commands
 
                 bool updated = false;
 
+                var before = recordHistory ? ColorState(ociItem, cmd) : null;
                 // Update color if provided
                 if (cmd.color != null && cmd.color.Length >= 3)
                 {
@@ -179,6 +218,7 @@ namespace KKStudioSocket.Commands
 
                 if (updated)
                 {
+                    if (recordHistory) UndoRedoManager.Instance.Push(new NativeEdit(ociItem, before, ColorState(ociItem, cmd)));
                     // Force UI update to ensure color changes are immediately visible
                     try
                     {

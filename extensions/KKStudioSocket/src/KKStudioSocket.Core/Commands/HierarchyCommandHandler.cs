@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using KKStudioSocket.Services;
 using WebSocketSharp;
 using Studio;
 using Manager;
@@ -10,7 +11,33 @@ namespace KKStudioSocket.Commands
 {
     public class HierarchyCommandHandler : BaseCommandHandler
     {
-        public HierarchyCommandHandler(System.Action<string> sendCallback) : base(sendCallback) { }
+        private readonly bool recordHistory;
+        public HierarchyCommandHandler(Action<string> reply) : this(reply, true) { }
+        internal HierarchyCommandHandler(Action<string> reply, bool recordHistory) : base(reply)
+        {
+            this.recordHistory = recordHistory;
+        }
+
+        private static Action<ObjectCtrlInfo> ParentState(ObjectCtrlInfo child)
+        {
+            var parent = child.treeNodeObject.parent;
+            bool atRoot = parent == null;
+            var pos = child.objectInfo.changeAmount.pos;
+            var rot = child.objectInfo.changeAmount.rot;
+            var scale = child.objectInfo.changeAmount.scale;
+            return current =>
+            {
+                // SetParent triggers Studio.OnParentage, including OnDetach for a null parent.
+                if (!atRoot && parent == null) return;
+                Studio.Studio.Instance.treeNodeCtrl.SetParent(current.treeNodeObject, parent);
+                if (current.treeNodeObject.parent != parent) return;
+                var change = current.objectInfo.changeAmount;
+                change.pos = pos;
+                change.rot = rot;
+                change.scale = scale;
+                change.OnChange();
+            };
+        }
 
         public void Handle(HierarchyCommand cmd)
         {
@@ -93,6 +120,7 @@ namespace KKStudioSocket.Commands
                     return;
                 }
 
+                var before = recordHistory ? ParentState(childOci) : null;
                 // Attach child to parent
                 parentOci.OnAttach(parentOci.treeNodeObject, childOci);
 
@@ -101,6 +129,8 @@ namespace KKStudioSocket.Commands
 
                 Studio.Studio.Instance.treeNodeCtrl.SetParent(childOci.treeNodeObject, parentOci.treeNodeObject);
 
+                if (recordHistory && childOci.treeNodeObject.parent == parentOci.treeNodeObject)
+                    UndoRedoManager.Instance.Push(new NativeEdit(childOci, before, ParentState(childOci)));
                 KKStudioSocketPlugin.Logger.LogDebug($"Object {cmd.childId} attached to parent {cmd.parentId}");
                 SendSuccessResponse($"Object {cmd.childId} attached to parent {cmd.parentId}");
             }
@@ -137,6 +167,7 @@ namespace KKStudioSocket.Commands
                 // Detach from parent
                 if (oci.parentInfo != null)
                 {
+                    var before = recordHistory && oci.treeNodeObject != null ? ParentState(oci) : null;
                     KKStudioSocketPlugin.Logger.LogDebug("Starting OnDetach...");
                     oci.OnDetach();
                     KKStudioSocketPlugin.Logger.LogDebug("OnDetach completed");
@@ -159,6 +190,8 @@ namespace KKStudioSocket.Commands
                         }
                     }
 
+                    if (before != null && oci.treeNodeObject.parent == null)
+                        UndoRedoManager.Instance.Push(new NativeEdit(oci, before, ParentState(oci)));
                     KKStudioSocketPlugin.Logger.LogDebug($"Object {cmd.childId} detached from parent");
                     SendSuccessResponse($"Object {cmd.childId} detached from parent");
                 }

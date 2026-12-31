@@ -40,6 +40,35 @@ namespace KKStudioSocket.Services
         // Bare parameters are required. '?' means optional, '=' supplies the MCP default.
         private static readonly Dictionary<string, Route> Routes = new Dictionary<string, Route>
         {
+            { "list_character_cards", new Route(typeof(CharacterCommand), "character", "list_character_cards", "search? folder? sex? offset=0 limit=50") },
+            { "character_card_info", new Route(typeof(CharacterCommand), "character", "character_card_info", "path") },
+            { "character_card_preview", new Route(typeof(CharacterCommand), "character", "character_card_preview", "path") },
+            { "character_replace", new Route(typeof(CharacterCommand), "character", "character_replace", "characterId path preserveTransform=true preservePose=true preserveAnimation=true") },
+            { "character_info", new Route(typeof(CharacterCommand), "character", "character_info", "characterId") },
+            { "character_height_get", new Route(typeof(CharacterCommand), "character", "character_height_get", "characterId") },
+            { "physics_get", new Route(typeof(PhysicsCommand), "physics", "physics_get", "characterId") },
+            { "physics_set", new Route(typeof(PhysicsCommand), "physics", "physics_set", "characterId hair? skirt? bustLeft? bustRight?") },
+            { "physics_reset", new Route(typeof(PhysicsCommand), "physics", "physics_reset", "characterId") },
+            { "physics_settle", new Route(typeof(PhysicsCommand), "physics", "physics_settle", "characterIds? frames=30") },
+            { "item_properties_get", new Route(typeof(MaterialCommand), "material", "item_properties_get", "objectId") },
+            { "item_material_set", new Route(typeof(MaterialCommand), "material", "item_material_set", "objectId emissionColor? emissionPower? lineColor? lineWidth? texturePath?") },
+            { "material_list", new Route(typeof(MaterialCommand), "material", "material_list", "objectId") },
+            { "material_properties", new Route(typeof(MaterialCommand), "material", "material_properties", "objectId renderer material") },
+            { "material_set", new Route(typeof(MaterialCommand), "material", "material_set", "objectId renderer material property value") },
+            { "material_shader_set", new Route(typeof(MaterialCommand), "material", "material_shader_set", "objectId renderer material shader") },
+            { "accessory_catalog", new Route(typeof(AccessoryCommand), "accessory", "accessory_catalog", "category? search? offset=0 limit=50") },
+            { "accessory_add", new Route(typeof(AccessoryCommand), "accessory", "accessory_add", "characterId category itemId slot? parent?") },
+            { "accessory_replace", new Route(typeof(AccessoryCommand), "accessory", "accessory_replace", "characterId slot category itemId") },
+            { "accessory_remove", new Route(typeof(AccessoryCommand), "accessory", "accessory_remove", "characterId slot") },
+            { "accessory_color_set", new Route(typeof(AccessoryCommand), "accessory", "accessory_color_set", "characterId slot colorIndex color") },
+            { "coordinate_load", new Route(typeof(AccessoryCommand), "accessory", "coordinate_load", "characterId path") },
+            { "coordinate_save", new Route(typeof(AccessoryCommand), "accessory", "coordinate_save", "characterId fileName") },
+            { "history_status", new Route(typeof(HistoryCommand), "history", "history_status", "") },
+            { "undo", new Route(typeof(HistoryCommand), "history", "undo", "steps=1") },
+            { "redo", new Route(typeof(HistoryCommand), "history", "redo", "steps=1") },
+            { "scene_checkpoint", new Route(typeof(HistoryCommand), "history", "scene_checkpoint", "name?") },
+            { "import_scene", new Route(typeof(HistoryCommand), "history", "import_scene", "fileName expectedSceneRevision? backupCurrent=true") },
+            { "constraint_update", new Route(typeof(ConstraintCommand), "constraint", "constraint_update", "constraintId position? rotation? scale?") },
             { "route_create", new Route(typeof(RouteCommand), "route", "route_create", "name points loop? orient?") },
             { "route_get", new Route(typeof(RouteCommand), "route", "route_get", "routeId") },
             { "route_update_point", new Route(typeof(RouteCommand), "route", "route_update_point", "routeId index position? speed? easing?") },
@@ -182,6 +211,8 @@ namespace KKStudioSocket.Services
             { "delete", new Route(typeof(DeleteCommand), "delete", "", "objectId") },
         };
 
+        internal static bool Supports(string tool) => tool != null && Routes.ContainsKey(tool);
+
         private static readonly Regex Identifier = new Regex("^[a-zA-Z_][a-zA-Z0-9_]*$");
 
         internal static JObject Build(BatchOperation op, IDictionary<string, JObject> refs, bool dryRun, string version)
@@ -236,6 +267,30 @@ namespace KKStudioSocket.Services
                 if (value != null && !(dryRun && value.StartsWith("$")) && !options.Contains(value))
                     throw new CommandException("INVALID_ARGUMENT", "Invalid " + name + " for " + tool);
             };
+            Action<string, int, int> range = (field, min, max) =>
+            {
+                if (request[field]?.Type == JTokenType.Integer && ((int)request[field] < min || (int)request[field] > max))
+                    throw new CommandException("INVALID_ARGUMENT", field + " must be " + min + "-" + max + ".");
+            };
+            if (tool == "list_character_cards" || tool == "accessory_catalog")
+            {
+                range("limit", 1, 200);
+                range("offset", 0, int.MaxValue);
+            }
+            if (tool == "physics_settle") range("frames", 1, 300);
+            if (tool == "undo" || tool == "redo") range("steps", 1, 100);
+            if (tool.StartsWith("accessory_", StringComparison.Ordinal))
+            {
+                range("slot", 0, int.MaxValue);
+                range("colorIndex", 0, int.MaxValue);
+                range("itemId", 0, int.MaxValue);
+            }
+            if ((tool == "physics_set" && request["hair"] == null && request["skirt"] == null &&
+                request["bustLeft"] == null && request["bustRight"] == null) ||
+                (tool == "constraint_update" && request["position"] == null && request["rotation"] == null && request["scale"] == null) ||
+                (tool == "item_material_set" && request["emissionColor"] == null && request["emissionPower"] == null &&
+                    request["lineColor"] == null && request["lineWidth"] == null && request["texturePath"] == null))
+                throw new CommandException("INVALID_ARGUMENT", "Supply a channel for " + tool + ".");
             if (tool == "duplicate_object" && request["count"].Type == JTokenType.Integer &&
                 ((int)request["count"] < 1 || (int)request["count"] > 20))
                 throw new CommandException("INVALID_ARGUMENT", "count must be 1-20.");
@@ -292,7 +347,7 @@ namespace KKStudioSocket.Services
             if (expected.IsArray && value is JArray items)
             {
                 if (expected == typeof(float[]) && items.Count != length &&
-                    !((name == "color" || name == "thresholdColor") && items.Count == 4))
+                    !((name == "color" || name == "thresholdColor" || name == "emissionColor" || name == "lineColor") && items.Count == 4))
                     throw new CommandException("INVALID_ARGUMENT", "Invalid vector length for " + name);
                 return new JArray(items.Select(item => Resolve(item, expected.GetElementType(), name, refs, dryRun)));
             }

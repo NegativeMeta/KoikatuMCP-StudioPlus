@@ -23,7 +23,7 @@ public static class KoikatuBatchTools
         webSocketService.SendJsonAsync(new AutomationCommand {
             type = "studio", command = "inspect", include = include, depth = depth, mcpVersion = Version }, 15000);
 
-    [McpServerTool, Description("Run 1-100 Studio tools in order. Only confirm scene replacement after explicit user confirmation. Excludes captures, nested batches, waits, operation management, video, Timeline play, MMDD motion/morph/audio imports and audio play. Movement steps return on start. Check studio_status for a running ID.")]
+    [McpServerTool, Description("Run 1-100 Studio tools in order. Only confirm scene replacement after explicit user confirmation. Excludes captures, nested batches, waits, operation management, video, Timeline play, MMDD motion/morph/audio imports, audio play, checkpoint restoration and template commands. Movement steps return on start. Check studio_status for a running ID.")]
     public static Task<string> BatchExecute(WebSocketService webSocketService,
         [Description("Each entry has tool, optional args and optional unique ref. Use $actorA.objectId in later args to read an earlier result.")] BatchOperation[] operations,
         int? expectedSceneRevision = null,

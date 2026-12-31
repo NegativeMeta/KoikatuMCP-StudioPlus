@@ -33,8 +33,8 @@ var legacy = """
     screenshot
     """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 var missing = legacy.Except(tools.Keys).ToArray();
-if (missing.Length != 0 || tools.Count != 155)
-    throw new Exception($"Expected 155 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
+if (missing.Length != 0 || tools.Count != 188)
+    throw new Exception($"Expected 188 tools, got {tools.Count}. Missing legacy tools: {string.Join(", ", missing)}");
 
 void Check(string tool, string parameters, string required = "")
 {
@@ -45,6 +45,40 @@ void Check(string tool, string parameters, string required = "")
     var actual = string.Join(" ", names);
     if (actual != parameters) throw new Exception($"Unexpected parameters for {tool}: {actual}");
 }
+
+Check("list_character_cards", "search folder sex offset limit", "");
+Check("character_card_info", "path", "path");
+Check("character_card_preview", "path", "path");
+Check("character_replace", "characterId path preserveTransform preservePose preserveAnimation", "characterId path");
+Check("character_info", "characterId", "characterId");
+Check("character_height_get", "characterId", "characterId");
+Check("physics_get", "characterId", "characterId");
+Check("physics_set", "characterId hair skirt bustLeft bustRight", "characterId");
+Check("physics_reset", "characterId", "characterId");
+Check("physics_settle", "characterIds frames", "");
+Check("item_properties_get", "objectId", "objectId");
+Check("item_material_set", "objectId emissionColor emissionPower lineColor lineWidth texturePath", "objectId");
+Check("material_list", "objectId", "objectId");
+Check("material_properties", "objectId renderer material", "objectId renderer material");
+Check("material_set", "objectId renderer material property value", "objectId renderer material property value");
+Check("material_shader_set", "objectId renderer material shader", "objectId renderer material shader");
+Check("accessory_catalog", "category search offset limit", "");
+Check("accessory_add", "characterId category itemId slot parent", "characterId category itemId");
+Check("accessory_replace", "characterId slot category itemId", "characterId slot category itemId");
+Check("accessory_remove", "characterId slot", "characterId slot");
+Check("accessory_color_set", "characterId slot colorIndex color", "characterId slot colorIndex color");
+Check("coordinate_load", "characterId path", "characterId path");
+Check("coordinate_save", "characterId fileName", "characterId fileName");
+Check("history_status", "", "");
+Check("undo", "steps", "");
+Check("redo", "steps", "");
+Check("scene_checkpoint", "name", "");
+Check("scene_restore_checkpoint", "checkpointId", "checkpointId");
+Check("import_scene", "fileName expectedSceneRevision backupCurrent", "fileName");
+Check("scene_template_list", "", "");
+Check("scene_template_save", "name operations", "name operations");
+Check("scene_template_apply", "template bindings", "template bindings");
+Check("constraint_update", "constraintId position rotation scale", "constraintId");
 
 Check("route_create", "name points loop orient", "name points");
 Check("route_get", "routeId", "routeId");
@@ -153,6 +187,15 @@ Check("operation_cancel", "operationId", "operationId");
 Check("wait_for_idle", "timeoutMs");
 
 JsonElement Default(string tool, string field) => tools[tool].GetProperty("properties").GetProperty(field).GetProperty("default");
+if (Default("list_character_cards", "limit").GetInt32() != 50 ||
+    Default("accessory_catalog", "offset").GetInt32() != 0 ||
+    !Default("character_replace", "preserveTransform").GetBoolean() ||
+    !Default("character_replace", "preservePose").GetBoolean() ||
+    !Default("character_replace", "preserveAnimation").GetBoolean() ||
+    Default("physics_settle", "frames").GetInt32() != 30 ||
+    Default("undo", "steps").GetInt32() != 1 || Default("redo", "steps").GetInt32() != 1 ||
+    !Default("import_scene", "backupCurrent").GetBoolean())
+    throw new Exception("Unexpected finishing tool defaults.");
 if (Default("character_animation_commit", "mmddPolicy").GetString() != "disable" ||
     Default("animation_commit_all", "mmddPolicy").GetString() != "disable" ||
     Default("save_scene", "animationPolicy").GetString() != "reject" ||

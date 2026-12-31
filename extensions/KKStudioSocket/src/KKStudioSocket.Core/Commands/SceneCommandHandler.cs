@@ -254,9 +254,11 @@ namespace KKStudioSocket.Commands
 
         #region load
 
-        private void LoadScene(SceneCommand cmd)
+        internal void Import(SceneCommand cmd) => LoadScene(cmd, true);
+
+        private void LoadScene(SceneCommand cmd, bool import = false)
         {
-            if (!cmd.confirmReplace)
+            if (!import && !cmd.confirmReplace)
             {
                 SendError("CONFIRMATION_REQUIRED", "load_scene replaces the current Studio scene. Ask the user for confirmation and pass confirmReplace=true.");
                 return;
@@ -289,7 +291,7 @@ namespace KKStudioSocket.Commands
                 return;
             }
 
-            if (!CheckAnimationControl(cmd, "replacing")) return;
+            if (!CheckAnimationControl(cmd, import ? "importing into" : "replacing")) return;
 
             if (!StudioOperationCoordinator.TryBegin(StudioOperationState.Loading))
             {
@@ -313,6 +315,30 @@ namespace KKStudioSocket.Commands
                     SendError("BACKUP_FAILED", "Could not write a recovery backup before loading the scene; the load was aborted: " + ex.Message);
                     return;
                 }
+            }
+
+            if (import)
+            {
+                string failure = null;
+                int[] added;
+                try
+                {
+                    var previous = new HashSet<int>(studio.dicObjectCtrl.Keys);
+                    try
+                    {
+                        if (!studio.ImportScene(fullPath)) failure = "Studio rejected the import.";
+                    }
+                    catch (Exception ex) { failure = ex.Message; }
+                    // Even a failed native import may have created objects.
+                    StudioOperationCoordinator.BumpSceneRevision();
+                    added = studio.dicObjectCtrl.Keys.Where(id => !previous.Contains(id)).ToArray();
+                }
+                finally { StudioOperationCoordinator.End(); }
+                if (failure != null)
+                    SendError("IMPORT_FAILED", failure, new { backupFile, added });
+                else
+                    SendResult(new { fileName = name, backupFile, added, refreshTree = true });
+                return;
             }
 
             var plugin = KKStudioSocketPlugin.Instance;

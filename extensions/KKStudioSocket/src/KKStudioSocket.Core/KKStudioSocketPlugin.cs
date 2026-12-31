@@ -17,7 +17,7 @@ namespace KKStudioSocket
     {
         public const string GUID = "KKStudioSocket";
         public const string Name = "KKStudioSocket";
-        public const string Version = "1.6.0";
+        public const string Version = "1.7.0";
 
         public static KKStudioSocketPlugin Instance { get; private set; }
 
@@ -70,6 +70,7 @@ namespace KKStudioSocket
             // An optional integration must never prevent scene revision advancement.
             Integrations.NodesConstraintsAdapter.ClearIds();
             CharacterMovementService.Clear();
+            CharacterPhysicsService.Clear();
             Integrations.TimelineAdapter.Clear();
             FollowCommandHandler.Clear();
             try { LookAtService.Tick(true); }

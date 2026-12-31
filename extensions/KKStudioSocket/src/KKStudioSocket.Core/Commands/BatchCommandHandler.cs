@@ -100,7 +100,7 @@ namespace KKStudioSocket.Commands
                     if (op.tool == "load_scene" || op.tool == "new_scene")
                         _refs.Clear(); // Previous object IDs may now identify unrelated objects.
                     if (op.@ref != null) _refs.Add(op.@ref, response);
-                    if (op.tool == "load_scene" || op.tool == "new_scene" || op.tool == "set_map")
+                    if (op.tool == "load_scene" || op.tool == "new_scene" || op.tool == "import_scene" || op.tool == "set_map")
                         revision = Coordinator.SceneRevision;
                 }
                 else

@@ -127,6 +127,31 @@ namespace KKStudioSocket.Integrations
             return Describe(created);
         }
 
+        internal object Update(ConstraintCommand cmd, Action editing)
+        {
+            if (!cmd.constraintId.HasValue || !ids.TryGetValue(cmd.constraintId.Value, out var weak) ||
+                weak.Target == null || !links.Contains(weak.Target))
+                throw new CommandException("CONSTRAINT_NOT_FOUND", "Refresh IDs using constraint_list.");
+            if (!cmd.position.HasValue && !cmd.rotation.HasValue && !cmd.scale.HasValue)
+                throw new CommandException("INVALID_ARGUMENT", "Select a channel to update.");
+            var link = weak.Target;
+            bool p = cmd.position ?? Read<bool>(link, "position");
+            bool r = cmd.rotation ?? Read<bool>(link, "rotation");
+            bool s = cmd.scale ?? Read<bool>(link, "scale");
+            if (!p && !r && !s) throw new CommandException("INVALID_ARGUMENT", "Keep at least one active channel.");
+            var source = Read<Transform>(link, "parentTransform");
+            var target = Read<Transform>(link, "childTransform");
+            if (source == null || target == null ||
+                (s && (target.parent == null || Singular(target.parent.lossyScale) || Singular(source.lossyScale))))
+                throw new CommandException("INVALID_TRANSFORM", "Missing endpoint or non-invertible parent scale.");
+            CheckCycle(source, target);
+            editing();
+            linkType.GetField("position", Flags).SetValue(link, p);
+            linkType.GetField("rotation", Flags).SetValue(link, r);
+            linkType.GetField("scale", Flags).SetValue(link, s);
+            return Describe(link);
+        }
+
         internal object Delete(int? id, Action editing)
         {
             if (!id.HasValue || !ids.TryGetValue(id.Value, out var weak) || weak.Target == null)

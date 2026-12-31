@@ -18,6 +18,11 @@ namespace KKStudioSocket.Services
         {
             switch (type)
             {
+                case "character": return command == "character_replace";
+                case "physics": return command == "physics_set" || command == "physics_reset";
+                case "material": return command == "item_material_set" || command == "material_set" || command == "material_shader_set";
+                case "accessory": return command != "accessory_catalog" && command != "coordinate_save";
+                case "history": return command == "undo" || command == "redo";
                 case "add": case "update": case "delete": case "hierarchy": return true;
                 case "camera": return command != "get_state" && command != "getview" && command != "object_get";
                 case "clothing": return command != "get" && command != "coordinates" && command != "accessories";
@@ -67,11 +72,13 @@ namespace KKStudioSocket.Services
                 return;
             }
 
-            bool tracked = type == "batch" || type == "capture_frame" || key == "map/set" || key == "map/add"
+            bool tracked = key == "template/scene_template_apply" || key == "physics/physics_settle" ||
+                type == "history" || type == "batch" || type == "capture_frame" || key == "map/set" || key == "map/add"
                 || type == "capture_at_time" || key == "mmdd/load_motion" || key == "mmdd/load_morph" || key == "mmdd/load_audio"
                 || (type == "scene" && cmd != "list") || key == "character_animation/set"
                 || key == "character_animation/control" || key == "mmdd/project_load" || key == "mmdd/project_save";
-            var operation = !inBatch && tracked ? new OperationRegistry(key) : null;
+            var operation = !inBatch && tracked
+                ? new OperationRegistry(key == "template/scene_template_apply" ? "batch" : key) : null;
             var done = false;
             Action<string> reply = json =>
             {
@@ -108,6 +115,12 @@ namespace KKStudioSocket.Services
             {
                 switch (type)
                 {
+                    case "character": new CharacterCommandHandler(reply).Handle(input.ToObject<CharacterCommand>()); break;
+                    case "physics": new PhysicsCommandHandler(reply).Handle(input.ToObject<PhysicsCommand>()); break;
+                    case "material": new MaterialCommandHandler(reply).Handle(input.ToObject<MaterialCommand>()); break;
+                    case "accessory": new AccessoryCommandHandler(reply).Handle(input.ToObject<AccessoryCommand>()); break;
+                    case "history": new HistoryCommandHandler(reply).Handle(input.ToObject<HistoryCommand>()); break;
+                    case "template": new TemplateCommandHandler(reply).Handle(input.ToObject<TemplateCommand>(), operation); break;
                     case "route": new RouteCommandHandler(reply).Handle(input.ToObject<RouteCommand>()); break;
                     case "movement": new RouteCommandHandler(reply).Handle(input.ToObject<MovementCommand>()); break;
                     case "follow": new FollowCommandHandler(reply).Handle(input.ToObject<FollowCommand>()); break;
@@ -117,9 +130,9 @@ namespace KKStudioSocket.Services
                     case "ping": new PingCommandHandler(reply).Handle(input.ToObject<PingCommand>()); break;
                     case "tree": new TreeCommandHandler(reply).Handle(input.ToObject<TreeCommand>()); break;
                     case "item": new ItemCommandHandler(reply).Handle(input.ToObject<ItemCommand>()); break;
-                    case "update": new UpdateCommandHandler(reply).Handle(input.ToObject<UpdateCommand>()); break;
+                    case "update": new UpdateCommandHandler(reply, !inBatch).Handle(input.ToObject<UpdateCommand>()); break;
                     case "add": new AddCommandHandler(reply).Handle(input.ToObject<AddCommand>()); break;
-                    case "hierarchy": new HierarchyCommandHandler(reply).Handle(input.ToObject<HierarchyCommand>()); break;
+                    case "hierarchy": new HierarchyCommandHandler(reply, !inBatch).Handle(input.ToObject<HierarchyCommand>()); break;
                     case "delete": new DeleteCommandHandler(reply).Handle(input.ToObject<DeleteCommand>()); break;
                     case "camera": new CameraCommandHandler(reply).Handle(input.ToObject<CameraCommand>()); break;
                     case "spatial": new SpatialCommandHandler(reply).Handle(input.ToObject<SpatialCommand>()); break;

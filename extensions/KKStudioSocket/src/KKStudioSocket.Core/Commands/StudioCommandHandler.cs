@@ -160,7 +160,9 @@ namespace KKStudioSocket.Commands
                     try { CameraFovAdapter.RequireStore(); compatible = true; }
                     catch (Exception) { compatible = false; }
                 }
-                if (pair.Key == "KK_FKIK") compatible = IKCommandHandler.FKIK() != null;
+                if (pair.Key == "KK_FKIK") compatible = FKIKAdapter.Available();
+                if (pair.Key == "MoreAccessories") compatible = MoreAccessoriesAdapter.Available();
+                if (pair.Key == "MaterialEditor") compatible = MaterialEditorAdapter.Available();
                 if (pair.Key == "Timeline") compatible = TimelineAdapter.Available();
                 if (pair.Key == "VideoExport") compatible = VideoExportAdapter.Available();
                 if (pair.Key == "NodesConstraints")
@@ -203,6 +205,13 @@ namespace KKStudioSocket.Commands
                     },
                     cameraOrbit = Studio.Studio.Instance.cameraCtrl != null,
                     animations = Studio.Info.Instance?.dicAnimeLoadInfo != null,
+                    characterCards = Directory.Exists(Path.Combine(UserData.Path, "chara")),
+                    characterReplace = typeof(OCIChar).GetMethod("ChangeChara", new[] { typeof(string) }) != null,
+                    characterPhysics = typeof(OCIChar).GetField("dynamicBust") != null,
+                    itemMaterials = typeof(OCIItem).GetMethod("SetEmissionPower") != null,
+                    coordinates = typeof(OCIChar).GetMethod("LoadClothesFile") != null,
+                    history = UndoRedoManager.Instance != null,
+                    importScene = typeof(Studio.Studio).GetMethod("ImportScene", new[] { typeof(string) }) != null,
                     routes = typeof(OCIChar).Assembly.GetType("Studio.OCIRoute") != null,
                     fk = typeof(OCIChar).GetMethods().Any(m => m.Name == "ActiveFK"),
                     ik = typeof(OCIChar).GetMethods().Any(m => m.Name == "ActiveIK")

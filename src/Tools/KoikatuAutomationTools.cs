@@ -8,7 +8,7 @@ namespace KoikatuMCP.Tools;
 [McpServerToolType]
 public static class KoikatuAutomationTools
 {
-    [McpServerTool, Description("Compose SHOT_A and SHOT_B on one side of the action axis. Options include shotSize (closeUp, bust, medium, wide), shoulder (left/right on B), fov, absolute height, targetBone, createCameras (default true), switchCamera (default false).")]
+    [McpServerTool, Description("Compose SHOT_A and SHOT_B on one side of the action axis. Returns estimated headroom, head and foreground coverage. Options include shotSize (closeUp, bust by default, medium, wide), shoulder (left/right on B), fov (auto unless forced), absolute height, targetBone, createCameras (default true), switchCamera (default false).")]
     public static Task<string> CameraShotReverseShot(WebSocketService webSocketService,
         int actorA, int actorB, ShotSettings? options = null) =>
         webSocketService.SendJsonAsync(new CinemaCommand {
@@ -46,12 +46,14 @@ public static class KoikatuAutomationTools
             type = "cinema", command = "camera_path_delete",
             pathId = pathId });
 
-    [McpServerTool, Description("Move renderer bounds down to the first external solid collider. Offset is clearance. Dry run previews without moving.")]
+    [McpServerTool, Description("Align renderer bounds to the first external solid below, ignoring characters and guides. On a miss use planeY (default 0) unless fallbackToPlane is false. Offset is clearance. Dry run previews without moving.")]
     public static Task<string> SnapToGround(WebSocketService webSocketService,
-        int objectId, float? offset = null, float? maxDistance = null, bool? dryRun = null) =>
+        int objectId, float? offset = null, float? maxDistance = null, bool? dryRun = null,
+        bool? fallbackToPlane = null, float? planeY = null) =>
         webSocketService.SendJsonAsync(new StagingCommand {
             type = "staging", command = "snap_to_ground",
-            objectId = objectId, offset = offset, maxDistance = maxDistance, dryRun = dryRun });
+            objectId = objectId, offset = offset, maxDistance = maxDistance, dryRun = dryRun,
+            fallbackToPlane = fallbackToPlane, planeY = planeY });
 
     [McpServerTool, Description("Place character roots in a line, arc, semicircle, circle, triangle or grid. World XYZ center, yaw in degrees, minimum spacing and optional radius.")]
     public static Task<string> ArrangeCharacters(WebSocketService webSocketService,
@@ -88,7 +90,7 @@ public static class KoikatuAutomationTools
             type = "staging", command = "scene_dependencies",
             fileName = fileName });
 
-    [McpServerTool, Description("Plan a level XZ walk around static item and character bounds. Destination is world XYZ. Options include speed, clearance, cellSize and faceDirection.")]
+    [McpServerTool, Description("Plan a level XZ walk around static item and character bounds. Destination is world XYZ. Options include speed, clearance, cellSize, faceDirection and stepHeight (0..2, default 0.2 above the actor's bounds base). PATH_BLOCKED identifies endpoint obstacles.")]
     public static Task<string> CharacterNavigate(WebSocketService webSocketService,
         int characterId, float[] destination, NavigationSettings? options = null) =>
         webSocketService.SendJsonAsync(new NavigationCommand {

@@ -50,18 +50,28 @@ namespace KKStudioSocket.Commands
         private sealed class Subject
         {
             internal readonly int Id;
-            internal readonly Vector3 Left, Right, Head, Target;
-            internal float Width => (Right - Left).magnitude;
+            internal readonly Vector3 Target;
+            internal readonly CinemaGeometry.Landmarks Points;
 
             internal Subject(int? id, string bone)
             {
                 var bones = new CharacterBones(id);
                 Id = id.Value;
-                Left = bones.Require("leftShoulder").position;
-                Right = bones.Require("rightShoulder").position;
-                Head = bones.Require("head").position;
+                var left = bones.Require("leftShoulder").position;
+                var right = bones.Require("rightShoulder").position;
+                var head = bones.Require("head").position;
                 Target = bones.Require(bone).position;
-                if (Width < 0.001f) throw Invalid("Cannot infer scale from coincident shoulders.");
+                float width = (right - left).magnitude;
+                if (width < 0.001f) throw Invalid("Cannot infer scale from coincident shoulders.");
+                var crown = bones.Lookup("headTop");
+                var neck = bones.Lookup("neck");
+                var top = crown != null && crown.position.y > head.y ? crown.position : head + Vector3.up * (0.8f * width);
+                top.y += 0.08f * width;
+                float chin = neck != null ? neck.position.y : head.y - 0.15f * width;
+                Points = new CinemaGeometry.Landmarks {
+                    Head = head, Left = left, Right = right, Top = top, Width = width,
+                    HeadHeight = Mathf.Clamp(top.y - chin, 0.85f * width, 1.5f * width)
+                };
             }
         }
 
@@ -74,16 +84,17 @@ namespace KKStudioSocket.Commands
             var b = new Subject(cmd.actorB, bone);
             if (a.Id == b.Id) throw Invalid("Choose two different characters.");
             if (shoulder != "left" && shoulder != "right") throw Invalid("Choose left or right.");
-            float span = size == "closeUp" ? 1.1f : size == "bust" ? 2 : size == "medium" ? 3 : size == "wide" ? 6 : 0;
-            if (span == 0) throw Invalid("Choose closeUp, bust, medium or wide.");
+            if (size != "closeUp" && size != "bust" && size != "medium" && size != "wide")
+                throw Invalid("Choose closeUp, bust, medium or wide.");
             Range(settings.height, "height", float.MinValue);
             bool create = settings.createCameras != false;
             if (!create && settings.switchCamera == true) throw Invalid("Switching requires createCameras.");
-            if (Controller.mainCmaera.orthographic) throw Invalid("Composition requires perspective.");
-            var axis = Vector3.ProjectOnPlane(b.Head - a.Head, Vector3.up).normalized;
+            var render = Controller.mainCmaera;
+            if (render.orthographic) throw Invalid("Composition requires perspective.");
+            var axis = Vector3.ProjectOnPlane(b.Points.Head - a.Points.Head, Vector3.up).normalized;
             if (axis == Vector3.zero) throw Invalid("The characters need distinct head positions in XZ.");
             var side = Vector3.Cross(Vector3.up, axis);
-            if ((Vector3.Dot(b.Right - b.Left, side) >= 0) != (shoulder == "right")) side = -side;
+            if ((Vector3.Dot(b.Points.Right - b.Points.Left, side) >= 0) != (shoulder == "right")) side = -side;
             var first = create ? Existing("SHOT_A") : null;
             var second = create ? Existing("SHOT_B") : null;
             bool store = true;
@@ -95,33 +106,32 @@ namespace KKStudioSocket.Commands
             }
             var ids = new int?[2];
             var warnings = new System.Collections.Generic.List<string>();
-            if (!store && !settings.fov.HasValue) warnings.Add("Using inherited FOV. Framing may vary.");
+            float? forcedFov = settings.fov;
+            if (!store && create)
+            {
+                forcedFov = Controller.fieldOfView;
+                warnings.Add("Using inherited FOV. Framing may vary.");
+            }
+            if (forcedFov.HasValue) Fov(forcedFov);
             Func<Subject, Subject, int, OCICamera, object> compose = (subject, foreground, index, camera) =>
             {
                 // Both offsets use the same signed normal, even when the actors turn.
-                bool right = index == 0 ? shoulder == "right" : Vector3.Dot(foreground.Right - foreground.Left, side) >= 0;
-                var point = right ? foreground.Right : foreground.Left;
-                float gap = Vector3.Dot(b.Head - a.Head, axis);
-                float back = Mathf.Max(foreground.Width * 1.3f, Controller.mainCmaera.nearClipPlane * 2);
-                float frameHeight = span * subject.Width;
-                float fov = Fov(settings.fov ?? (store
-                    ? Mathf.Clamp(2 * Mathf.Atan(frameHeight / (2 * (gap + back))) * Mathf.Rad2Deg, 1, 179)
-                    : Controller.fieldOfView));
-                float slope = Mathf.Tan(fov * Mathf.Deg2Rad * 0.5f);
-                back = Mathf.Max(back, frameHeight / (2 * slope) - gap);
-                var direction = index == 0 ? axis : -axis;
-                float aspect = Controller.mainCmaera.aspect;
-                var position = CinemaGeometry.ShoulderCamera(foreground.Head, point, direction, side,
-                    foreground.Width, gap, back, slope, aspect);
-                var aim = subject.Target - Vector3.up * (subject.Width * (span - 1.1f) * 0.28f);
-                position.y = settings.height ?? point.y + Mathf.Clamp((point.y - aim.y) * back / gap + back * slope * 0.6f,
-                    -foreground.Width * 0.35f, foreground.Width);
+                var front = foreground.Points;
+                bool right = index == 0 ? shoulder == "right" : Vector3.Dot(front.Right - front.Left, side) >= 0;
+                var point = right ? front.Right : front.Left;
+                var frame = CinemaGeometry.ShoulderCamera(subject.Points, front, point, index == 0 ? axis : -axis,
+                    side, subject.Target - subject.Points.Head, size, render.aspect, render.nearClipPlane, forcedFov, settings.height);
+                var position = frame.Position;
+                var aim = frame.Aim;
+                float fov = frame.Fov;
                 var rotation = Look(aim - position);
-                var local = Quaternion.Inverse(rotation) * (point - position);
-                if (local.z <= Controller.mainCmaera.nearClipPlane || Mathf.Abs(local.y) > local.z * slope ||
-                    Mathf.Abs(local.x) > local.z * slope * aspect)
-                    warnings.Add("Foreground shoulder may be clipped for subject " + subject.Id + ". Adjust height or FOV.");
-                if ((position - aim).magnitude * 2 * slope > frameHeight * 1.25f)
+                if (frame.Clipped || frame.ShoulderHeight <= 0 || frame.ForegroundCoverage < 0.03f)
+                    warnings.Add("Check head or shoulder clipping for subject " + subject.Id + ".");
+                if (frame.Overlap || frame.ForegroundCoverage > 0.35f || frame.ShoulderHeight > 0.35f)
+                    warnings.Add("Foreground may obscure subject " + subject.Id + ". Adjust height, FOV or shoulder.");
+                if (frame.Headroom > 0.20f || frame.Headroom < 0.10f)
+                    warnings.Add("Headroom outside 10-20% for subject " + subject.Id + ".");
+                if (frame.TooWide)
                     warnings.Add("Actor spacing or FOV makes shot of " + subject.Id + " wider than requested.");
                 if (create)
                 {
@@ -133,13 +143,15 @@ namespace KKStudioSocket.Commands
                 }
                 return new { cameraId = ids[index], subjectId = subject.Id, foregroundId = foreground.Id,
                     position = XYZ(position), rotation = XYZ(rotation.eulerAngles), fov, aim = XYZ(aim),
-                    shoulder = right ? "right" : "left", shoulderPoint = XYZ(point), target = XYZ(subject.Target) };
+                    shoulder = right ? "right" : "left", shoulderPoint = XYZ(point), target = XYZ(subject.Target),
+                    headroom = frame.Headroom, subjectHeadCoverage = frame.HeadCoverage,
+                    foregroundCoverage = frame.ForegroundCoverage, shoulderHeight = frame.ShoulderHeight };
             };
             var shotA = compose(a, b, 0, first);
             var shotB = compose(b, a, 1, second);
             if (settings.switchCamera == true) Select(CameraObject(ids[0]));
             return new { cameraIds = ids, shotA, shotB, geometry = new { axis = XYZ(axis), side = XYZ(side),
-                headA = XYZ(a.Head), headB = XYZ(b.Head), shotSize = size, targetBone = bone },
+                headA = XYZ(a.Points.Head), headB = XYZ(b.Points.Head), shotSize = size, targetBone = bone },
                 warnings };
         }
     }

@@ -82,6 +82,7 @@
     <Compile Include="$(MSBuildThisFileDirectory)Services\SceneDependencyService.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\SceneMetadata.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\GridPlanner.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Services\GroundPlacement.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Services\CinemaGeometry.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Requests.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Models\Responses.cs" />

@@ -38,6 +38,7 @@ namespace KKStudioSocket.Models.Requests
         public float? speed { get; set; }
         public float? clearance { get; set; }
         public float? cellSize { get; set; }
+        public float? stepHeight { get; set; }
         public bool? faceDirection { get; set; }
     }
 
@@ -67,6 +68,8 @@ namespace KKStudioSocket.Models.Requests
         public float? offset;
         public float? maxDistance;
         public bool? dryRun;
+        public bool? fallbackToPlane;
+        public float? planeY;
         public int[] ids;
         public string layout;
         public float? spacing;

@@ -59,6 +59,56 @@ internal static class AutomationChecks
         Reject("INVALID_ARGUMENT", () => Build("camera_path_create", "{points:[{},[0,0,0]],duration:2}"));
         Reject("INVALID_COMMAND", () => Build("render_sequence", "{}"));
 
+        var snap = Build("snap_to_ground", "{objectId:7,fallbackToPlane:true,planeY:0.5,offset:0.1,dryRun:true}")
+            .ToObject<StagingCommand>();
+        var preview = new GroundPlacement(snap, 2, 1.9f, null);
+        snap.dryRun = false;
+        var applied = new GroundPlacement(snap, 2, 1.9f, null);
+        var solid = new GroundPlacement(snap, 2, 1.9f, 1.25f);
+        if (!preview.UsePlane || preview.Snapped || Math.Abs(preview.ToY - 0.7f) > 1e-5 ||
+            !applied.Snapped || applied.ToY != preview.ToY || !applied.UsePlane ||
+            applied.Reason != "No solid collider below bounds; used reference plane Y=0.5." ||
+            solid.UsePlane || !solid.Snapped || Math.Abs(solid.ToY - 1.45f) > 1e-5)
+            throw new Exception("Snap preview, fallback or solid precedence failed.");
+        var miss = new GroundPlacement(Build("snap_to_ground", "{objectId:7,fallbackToPlane:false}")
+            .ToObject<StagingCommand>(), 2, 2, null);
+        if (miss.Snapped || miss.UsePlane || miss.ToY != 2 ||
+            miss.Reason != "No external solid collider below bounds center within range.")
+            throw new Exception("Missing solid with fallback disabled.");
+        foreach (float y in new[] { 2f, 2.4f })
+        {
+            var ground = new GroundPlacement(new StagingCommand(), y, y, null);
+            if (!ground.Snapped || !ground.UsePlane || ground.ToY != 0) throw new Exception("Default plane.");
+        }
+        var navigation = Build("character_navigate", "{characterId:7,destination:[-3,0,2],options:{stepHeight:0.3}}")
+            .ToObject<NavigationCommand>();
+        if (navigation.options.stepHeight != 0.3f || GridPlanner.Obstructs(0, 1.6f, -1, 0.2f, 0.2f) ||
+            !GridPlanner.Obstructs(0, 1.6f, -1, 0.21f, 0.2f) || GridPlanner.Obstructs(0, 1.6f, 1.6f, 2, 0.2f) ||
+            GridPlanner.Obstructs(-0.1f, 1.6f, -1, 0.19f, navigation.options.stepHeight.Value) ||
+            !GridPlanner.Plan(new bool[7, 1], 0, 6).SequenceEqual(new[] { 6 }))
+            throw new Exception("Step threshold or direct path.");
+        // Synthetic low floor plus one tall prop, using the two reported XZ routes.
+        foreach (int startZ in new[] { -1, 1 })
+        {
+            var grid = new bool[21, 21];
+            int start = (8 + startZ * 4) * 21 + 16, end = 16 * 21 + 4;
+            var blockedBy = new List<string>();
+            if (GridPlanner.Obstructs(0, 1.6f, -1, 0.15f, 0.2f))
+                GridPlanner.Mark(grid, 0, 20, 0, 20, start, end, blockedBy, 5, "Floor");
+            GridPlanner.Mark(grid, 8, 12, 10, 18, start, end, blockedBy, 6, "Prop");
+            if (GridPlanner.Plan(grid, start, end, blockedBy).Last() != end)
+                throw new Exception("Level walk missed its destination.");
+        }
+        var obstacles = new bool[5, 3];
+        var blockers = new List<string>();
+        GridPlanner.Mark(obstacles, 0, 1, 0, 1, 5, 9, blockers, 8, "Wall");
+        GridPlanner.Mark(obstacles, 3, 4, 1, 2, 5, 9, blockers, 9, "House");
+        GridPlanner.Mark(obstacles, 0, 4, 0, 2, 5, 9, blockers, 10, "Block");
+        try { GridPlanner.Plan(obstacles, 5, 9, blockers); throw new Exception("Missing endpoint error."); }
+        catch (CommandException ex) when (ex.Code == "PATH_BLOCKED" &&
+            ex.Message.Contains("start blocked by #8 (Wall)") && ex.Message.Contains("destination blocked by #9 (House)") &&
+            ex.Message.Contains("start and destination blocked by #10 (Block)")) { }
+
         var cells = new bool[5, 3];
         cells[2, 1] = cells[2, 2] = true;
         var route = GridPlanner.Plan(cells, 5, 9);
@@ -74,15 +124,60 @@ internal static class AutomationChecks
 
     private static void Cinema()
     {
+        CinemaGeometry.Landmarks Actor(Vector3 head, Vector3 right, float width) => new() {
+            Head = head, Width = width, Top = head + Vector3.UnitY * (0.85f * width),
+            HeadHeight = 1.1f * width,
+            Left = head - (right + Vector3.UnitY) * width / 2,
+            Right = head + (right - Vector3.UnitY) * width / 2
+        };
         var a = new Vector3(-1, 2, 0);
         var b = new Vector3(1, 2, 0);
         foreach (var normal in new[] { Vector3.UnitZ, -Vector3.UnitZ })
         {
-            var first = CinemaGeometry.ShoulderCamera(b, b + normal / 4, Vector3.UnitX, normal, 0.5f, 2, 1, 0.2f, 1.78f);
-            var second = CinemaGeometry.ShoulderCamera(a, a + normal / 4, -Vector3.UnitX, normal, 0.5f, 2, 1, 0.2f, 1.78f);
+            var left = Actor(a, normal, 0.5f);
+            var right = Actor(b, normal, 0.5f);
+            var first = CinemaGeometry.ShoulderCamera(left, right, right.Right, Vector3.UnitX, normal,
+                Vector3.Zero, "bust", 1.78f, 0.03f, null, null).Position;
+            var second = CinemaGeometry.ShoulderCamera(right, left, left.Right, -Vector3.UnitX, normal,
+                Vector3.Zero, "bust", 1.78f, 0.03f, null, null).Position;
             if (Vector3.Dot(first - a, normal) <= 0 || Vector3.Dot(second - a, normal) <= 0 ||
                 first.X <= b.X || second.X >= a.X || first.Z != second.Z)
                 throw new Exception("Shot pair crossed the action axis or lost its foreground.");
+        }
+        var one = Actor(new Vector3(0, 1.34f, 0), Vector3.UnitX, 0.22f);
+        var two = Actor(new Vector3(0.9f, 1.4f, 0.4f), new Vector3(-0.81915f, 0, 0.57358f), 0.24f);
+        var axis = Vector3.Normalize(new Vector3(0.9f, 0, 0.4f));
+        var side = Vector3.Cross(Vector3.UnitY, axis);
+        foreach (var normal in new[] { side, -side })
+        foreach (var (subject, front, direction) in new[] { (one, two, axis), (two, one, -axis) })
+        {
+            var shoulder = Vector3.Dot(front.Right - front.Left, normal) > 0 ? front.Right : front.Left;
+            float previous = 1;
+            foreach (string size in new[] { "closeUp", "bust", "medium", "wide" })
+            {
+                var frame = CinemaGeometry.ShoulderCamera(subject, front, shoulder, direction, normal,
+                    Vector3.Zero, size, 16f/9, 0.03f, null, null);
+                // Reproject from the returned aim, independently of the solver's camera basis.
+                var view = Vector3.Normalize(frame.Aim - frame.Position);
+                var up = Vector3.Normalize(Vector3.Cross(view, Vector3.Cross(Vector3.UnitY, view)));
+                var crown = subject.Top - frame.Position;
+                double room = 0.5 - Vector3.Dot(crown, up) /
+                    (2 * Math.Tan(frame.Fov * Math.PI / 360) * Vector3.Dot(crown, view));
+                if (frame.Clipped || frame.Overlap || frame.Headroom < 0.10f || frame.Headroom > 0.20f ||
+                    Math.Abs(room - frame.Headroom) > 1e-5 || frame.ShoulderHeight < 0.25f || frame.ShoulderHeight > 0.35f ||
+                    frame.HeadX < 0.30f || frame.HeadX > 0.40f || frame.HeadCoverage >= previous || frame.HeadCoverage <= 0 ||
+                    frame.ForegroundCoverage > 0.35f || frame.ForegroundCoverage < 0.1f ||
+                    Vector3.Dot(frame.Position - front.Head, normal) <= 0 || Vector3.Dot(frame.Position - front.Head, direction) <= 0)
+                    throw new Exception($"OTS framing or size progression failed for {size}, {direction}, {normal}.");
+                previous = frame.HeadCoverage;
+            }
+            var manual = CinemaGeometry.ShoulderCamera(subject, front, shoulder, direction, normal,
+                Vector3.Zero, "medium", 16f/9, 0.03f, 32, 1.45f);
+            var forced = CinemaGeometry.ShoulderCamera(subject, front, shoulder, direction, normal,
+                Vector3.Zero, "medium", 16f/9, 0.03f, 32, null);
+            if (manual.Fov != 32 || Math.Abs(manual.Position.Y - 1.45f) > 1e-5 ||
+                forced.Fov != 32 || forced.ForegroundCoverage > 0.35f || forced.ShoulderHeight > 0.35f || forced.Overlap)
+                throw new Exception("Forced OTS camera properties.");
         }
         var points = new[] { a, Vector3.Zero, b };
         if (CinemaGeometry.Spline(points, false, 0) != a || CinemaGeometry.Spline(points, false, 1) != b ||

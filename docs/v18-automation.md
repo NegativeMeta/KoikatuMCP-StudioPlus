@@ -1,13 +1,13 @@
-# StudioPlus 1.8 automation
+# StudioPlus 1.8.1 automation
 
 Start with `studio_capabilities`, `studio_status` and a checkpoint. Use live Studio IDs in place of the example IDs. Positions are world XYZ and rotations are Euler degrees. Creation, motion and pose changes have no combined undo entry. Check `partialMutation` on failure.
 
 ## Block a café conversation
 
 1. Inspect the map and characters. Try `arrange_characters` with `{"ids":[7,8,9],"layout":"semicircle","center":[0,0,0],"faceCenter":true}`. A line, arc (90°), semicircle, circle, triangle or grid uses a spacing derived from horizontal bounds. A supplied spacing is a minimum. A supplied radius takes precedence on curved layouts. Check overlap warnings.
-2. Preview a chair drop with `snap_to_ground` and `{"objectId":20,"dryRun":true}`. The downward ray starts at the bounds center and ignores triggers and the object's own hierarchy. The default range extends 100 units below the bounds. Inspect the collider and proposed root position. Omit dryRun to apply. A missing hit leaves the object in place. A table or another solid object can intercept the ray.
+2. Preview a chair drop with `snap_to_ground` and `{"objectId":20,"dryRun":true,"fallbackToPlane":true,"planeY":0}`. The downward ray starts at the bounds center and ignores triggers, the object's own hierarchy, characters and Studio guides. The default range extends 100 units below the bounds. The first external solid wins, including furniture. On a miss the default reference plane is world Y=0. The plane can raise or lower the object independently of ray range. In either case the bottom of the bounds ends at surface Y plus `offset`. Set `fallbackToPlane:false` to leave a miss in place. Preview returns `to`, `snapped:false` and `wouldUseFallback`. Omit dryRun to apply. Plane placement returns `fallbackUsed:true`, null hit and collider, and a warning.
 3. Finish any animation snapshot and pause MMDD. Use `character_sit` with `{"characterId":7,"seat":{"objectId":20,"height":0.52}}`. Height is absolute world Y. Without an override the highest point of a chair may be its back. A measured surface such as `{"position":[0,0.52,1],"rotation":[0,180,0]}` gives direct control over the pelvis and yaw. Optional leftHand and rightHand are world XYZ targets. Check applied and skipped channels. Inspect the actual pose after IK settles and refine with `set_ik_target`. Repeat for the second actor.
-4. Use `character_navigate` with `{"characterId":9,"destination":[2,0,1],"options":{"speed":1,"cellSize":0.25,"clearance":0.05}}`. The planner checks static character and item bounds on one level. Map walls, stairs and moving obstacles require manual review. Cancel with `character_follow_path` and an empty points array. Group placement, seating and an applied snap cancel previous root walks for affected characters.
+4. Use `character_navigate` with `{"characterId":9,"destination":[2,0,1],"options":{"speed":1,"cellSize":0.25,"clearance":0.05,"stepHeight":0.2}}`. The planner ignores boxes ending at or below the actor's bounds minimum Y plus `stepHeight` (default 0.2, range 0–2). This filter keeps the walk level. Higher values can hide low props. `PATH_BLOCKED` lists the IDs and names of all expanded obstacles covering the start or destination cell. The destination stays exact. Map walls, stairs and moving obstacles require manual review. Cancel with `character_follow_path` and an empty points array. Group placement, seating and an applied snap cancel previous root walks for affected characters.
 
 ## Compose and check the shots
 
@@ -29,7 +29,9 @@ Pass this argument object to `batch_execute`. Substitute the actual character ID
 }
 ```
 
-The first camera frames A over B. The second frames B using A's shoulder on the same side of the axis. Preview with createCameras=false before updating uniquely named SHOT_A and SHOT_B. switchCamera=true selects A after creation. Height is absolute camera Y. Explicit FOV requires KK_SaveCameraObjectFov. Without the adapter the default is inherited. Check framing warnings for distant actors and narrow lenses.
+The first camera frames A over B. The second frames B using A's shoulder on the same side of the axis. Preview with `createCameras:false` before updating uniquely named SHOT_A and SHOT_B. `switchCamera:true` selects A after creation. Choose `closeUp`, `bust` (default), `medium` or `wide`. Automatic distance and vertical FOV use head and shoulder landmarks, actor spacing and render aspect. Optional `height` fixes world camera Y and `fov` fixes vertical degrees. Writing a forced FOV requires KK_SaveCameraObjectFov. Without the adapter creation uses inherited FOV with a warning. Preview can still compute the automatic lens.
+
+Inspect `shotA` and `shotB`. Each reports estimated fractions of the frame. `headroom` measures space above the crown (target 0.15), `subjectHeadCoverage` measures head height, `foregroundCoverage` estimates width from the foreground edge, and `shoulderHeight` measures the shoulder rim from the bottom (target 0.30). Check `warnings` for clipping, face overlap or foreground above 0.35. Hair, costumes, accessories and custom target bones can change the visible result.
 
 Validation uses renderer boxes, a 3% framing margin, world Y=0 and the nearest foreground box on the ray to each character center. Expect partial frames in intentional close-ups. Use `capture_frame` for visual confirmation. Check `data.summary.ok` separately from command success.
 

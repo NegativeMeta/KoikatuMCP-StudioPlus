@@ -214,7 +214,7 @@ namespace KKStudioSocket.Services
             { "camera_path_stop", new Route(typeof(CinemaCommand), "cinema", "camera_path_stop", "") },
             { "camera_path_status", new Route(typeof(CinemaCommand), "cinema", "camera_path_status", "") },
             { "camera_path_delete", new Route(typeof(CinemaCommand), "cinema", "camera_path_delete", "pathId?") },
-            { "snap_to_ground", new Route(typeof(StagingCommand), "staging", "snap_to_ground", "objectId offset? maxDistance? dryRun?") },
+            { "snap_to_ground", new Route(typeof(StagingCommand), "staging", "snap_to_ground", "objectId offset? maxDistance? dryRun? fallbackToPlane? planeY?") },
             { "arrange_characters", new Route(typeof(StagingCommand), "staging", "arrange_characters", "ids layout=line spacing? radius? center? rotation? faceCenter?") },
             { "character_sit", new Route(typeof(StagingCommand), "staging", "character_sit", "characterId seat") },
             { "scene_validate", new Route(typeof(StagingCommand), "staging", "scene_validate", "checks?") },

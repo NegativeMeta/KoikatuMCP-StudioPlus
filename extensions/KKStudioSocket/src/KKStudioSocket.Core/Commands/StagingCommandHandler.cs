@@ -33,6 +33,14 @@ namespace KKStudioSocket.Commands
             {
                 var t = hit.collider.transform;
                 if (t.IsChildOf(root) || (exclude != null && t.IsChildOf(exclude))) continue;
+                // Studio parents selection handles under GuideObjectManager's workplace,
+                // separate from transformTarget. Never treat a guide as scenery.
+                if (t.GetComponentInParent<GuideObject>() != null || t.GetComponentInParent<GuideBase>() != null ||
+                    t.GetComponentInParent<ChaControl>() != null)
+                    continue;
+                if (App.dicObjectCtrl.Values.OfType<OCIChar>().Any(actor =>
+                    actor.guideObject != null && actor.guideObject.transformTarget != null &&
+                    t.IsChildOf(actor.guideObject.transformTarget))) continue;
                 return hit;
             }
             return null;
@@ -42,28 +50,26 @@ namespace KKStudioSocket.Commands
         {
             Range(cmd.offset, "offset", float.MinValue);
             Range(cmd.maxDistance, "maxDistance", 0.001f);
+            Range(cmd.planeY, "planeY", float.MinValue);
             var obj = Find(cmd.objectId);
             var root = Root(obj);
             var bounds = BoundsOf(obj, true);
             var from = root.position;
             var to = from;
             var contact = Ground(root, bounds.center, bounds.extents.y + (cmd.maxDistance ?? 100));
-            bool snapped = contact.HasValue && cmd.dryRun != true;
-            if (contact.HasValue)
+            var plan = new GroundPlacement(cmd, from.y, bounds.min.y, contact?.point.y);
+            to.y = plan.ToY;
+            if (plan.Snapped)
             {
-                to.y += contact.Value.point.y + (cmd.offset ?? 0) - bounds.min.y;
-                if (snapped)
-                {
-                    Editing = true;
-                    CharacterMovementService.Place(obj, to, null);
-                    CharacterMovementService.Cancel(cmd.objectId.Value);
-                }
+                Editing = true;
+                CharacterMovementService.Place(obj, to, null);
+                CharacterMovementService.Cancel(cmd.objectId.Value);
             }
-            return new { cmd.objectId, snapped, dryRun = cmd.dryRun == true, from = XYZ(from), to = XYZ(to),
+            return new { cmd.objectId, snapped = plan.Snapped, dryRun = cmd.dryRun == true, from = XYZ(from), to = XYZ(to),
                 hit = contact.HasValue ? XYZ(contact.Value.point) : null, collider = contact?.collider.name,
                 distance = contact?.distance, normal = contact.HasValue ? XYZ(contact.Value.normal) : null,
-                reason = !contact.HasValue ? "No external solid collider below bounds center within range." :
-                    !snapped ? "Dry run." : null };
+                fallbackUsed = plan.UsePlane && plan.Snapped, wouldUseFallback = plan.UsePlane && !plan.Snapped,
+                reason = plan.Reason, warnings = plan.UsePlane ? new[] { plan.Reason } : new string[0] };
         }
 
         internal static float Footprint(ObjectCtrlInfo actor)

@@ -7,11 +7,29 @@ namespace KKStudioSocket.Services
     // Four-connected A* with a consistent Manhattan heuristic. Bound grid and frontier work.
     internal static class GridPlanner
     {
-        internal static int[] Plan(bool[,] blocked, int start, int end)
+        internal static bool Obstructs(float feet, float top, float minY, float maxY, float stepHeight) =>
+            maxY > feet + stepHeight && minY < top;
+
+        internal static void Mark(bool[,] blocked, int left, int right, int low, int high,
+            int start, int end, List<string> blockers, int id, string name)
+        {
+            int width = blocked.GetLength(0);
+            bool Covers(int cell) => cell % width >= left && cell % width <= right &&
+                cell / width >= low && cell / width <= high;
+            bool from = Covers(start), to = Covers(end);
+            if (from || to)
+                blockers.Add((from && to ? "start and destination" : from ? "start" : "destination")
+                    + " blocked by #" + id + " (" + name + ")");
+            for (int i = left; i <= right; ++i)
+                for (int j = low; j <= high; ++j) blocked[i, j] = true;
+        }
+
+        internal static int[] Plan(bool[,] blocked, int start, int end, List<string> blockers = null)
         {
             int width = blocked.GetLength(0), height = blocked.GetLength(1);
             if (blocked[start % width, start / width] || blocked[end % width, end / width])
-                throw new CommandException("PATH_BLOCKED", "Start or destination overlaps an expanded obstacle.");
+                throw new CommandException("PATH_BLOCKED", "Start or destination overlaps an expanded obstacle." +
+                    (blockers == null || blockers.Count == 0 ? "" : " " + string.Join("; ", blockers.ToArray()) + "."));
             var open = new SortedDictionary<int, Stack<int>>();
             var costs = new int[blocked.Length];
             var parent = new int[blocked.Length];

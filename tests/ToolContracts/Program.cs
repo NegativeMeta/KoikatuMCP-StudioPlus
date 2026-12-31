@@ -112,7 +112,7 @@ Check("camera_path_play", "pathId speed");
 Check("camera_path_stop", "");
 Check("camera_path_status", "");
 Check("camera_path_delete", "pathId");
-Check("snap_to_ground", "objectId offset maxDistance dryRun", "objectId");
+Check("snap_to_ground", "objectId offset maxDistance dryRun fallbackToPlane planeY", "objectId");
 Check("arrange_characters", "ids layout spacing radius center rotation faceCenter", "ids");
 Check("character_sit", "characterId seat", "characterId seat");
 Check("scene_validate", "checks");

@@ -17,7 +17,7 @@ namespace KKStudioSocket
     {
         public const string GUID = "KKStudioSocket";
         public const string Name = "KKStudioSocket";
-        public const string Version = "1.8.0";
+        public const string Version = "1.8.1";
 
         public static KKStudioSocketPlugin Instance { get; private set; }
 
